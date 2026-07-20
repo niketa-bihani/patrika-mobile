@@ -2,15 +2,22 @@
 Home Screen Object
 Contains locators and methods for the Patrika Hindi News app home feed.
 
-⚠️  LOCATOR STATUS: the locators below are *structural* (widget class, scrollable
-containers, package-scoped resource-ids) rather than exact resource-ids, because
-they have not yet been verified against a running device. They are good enough
-for launch/feed smoke tests. To pin them down precisely, run:
+The Android app is a React Native surface: apart from `action_bar_root` and
+`android:id/content` it emits **no resource-ids at all**, so nothing here can be
+located by id. What it does emit is a `content-desc` on every meaningful node —
+the section tabs, each story card (carrying the full headline), and each bottom
+nav item. Those are the anchors used below, verified against the live app on
+2026-07-20 via `pytest tests/test_locator_discovery.py -s`.
 
-    pytest tests/test_locator_discovery.py -s
+Two consequences worth knowing before editing these locators:
 
-which dumps the live view hierarchy to reports/page-source/ — then replace the
-placeholders here with the real ids. See docs/LOCATOR_DISCOVERY.md.
+* A story card's headline is its `content-desc`, not its text. The TextViews
+  inside a card also cover chips ('@ नई दिल्ली') and timestamps ('51 मिनट पहले'),
+  so reading text is unreliable where reading the description is exact.
+* Three elements report `scrollable='true'` — a ViewPager and RecyclerView for
+  the horizontal section pager, and the ScrollView holding the vertical feed.
+  FEED names the ScrollView specifically; a bare `//*[@scrollable='true']`
+  matches the pager first and silently scrolls the wrong axis.
 """
 
 from typing import List
@@ -22,58 +29,99 @@ from config.settings import AndroidSettings
 from screens.base_screen import BaseScreen, platform_locator
 
 
-# Resource-ids on Android are namespaced by the app package.
 PACKAGE = AndroidSettings.from_env().app_package
+
+# A story card is a clickable node carrying a content-desc, sitting inside the
+# feed. The `not(ancestor::...)` clause keeps the match to the outermost such
+# node: the category chip nested inside each card is also clickable and also
+# carries a description, and would otherwise be counted as a card of its own.
+_CARD = (
+    "//android.widget.ScrollView//android.view.ViewGroup"
+    "[@clickable='true' and string-length(@content-desc)>0"
+    " and not(ancestor::android.view.ViewGroup"
+    "[@clickable='true' and string-length(@content-desc)>0])]"
+)
+
+# The bottom bar's container, reached through the one item guaranteed present.
+_BOTTOM_NAV = "//android.view.ViewGroup[@content-desc='होम']/parent::android.view.ViewGroup"
 
 
 class HomeScreen(BaseScreen):
     """Home screen object containing locators and screen-specific methods."""
 
-    # ---- Structural locators ----
-    # The news feed is a scrollable list; every Patrika build has exactly one.
+    # ---- Feed ----
+    # The vertical feed. Named by class rather than by @scrollable to avoid the
+    # horizontal section pager (see the module docstring).
     FEED = platform_locator(
-        android=(AppiumBy.XPATH, "//*[@scrollable='true']"),
+        android=(AppiumBy.XPATH, "//android.widget.ScrollView"),
         ios=(AppiumBy.XPATH, "//XCUIElementTypeCollectionView | //XCUIElementTypeTable"),
     )
 
-    # Headline text nodes inside the feed.
-    HEADLINES = platform_locator(
-        android=(AppiumBy.XPATH, "//*[@scrollable='true']//android.widget.TextView"),
-        ios=(AppiumBy.XPATH, "//XCUIElementTypeCell//XCUIElementTypeStaticText"),
-    )
-
-    # Story cards / rows in the feed.
     ARTICLE_CARDS = platform_locator(
-        android=(AppiumBy.XPATH, "//*[@scrollable='true']/*"),
+        android=(AppiumBy.XPATH, _CARD),
         ios=(AppiumBy.XPATH, "//XCUIElementTypeCell"),
     )
 
-    # Top app bar.
-    TOOLBAR = platform_locator(
-        android=(AppiumBy.XPATH, "//*[contains(@resource-id, 'toolbar')]"),
-        ios=(AppiumBy.XPATH, "//XCUIElementTypeNavigationBar"),
+    # ---- Section tabs: ताजा खबरें / आपके लिए / मेरा शहर ----
+    # Labelled, clickable, above the feed. Excluding ScrollView descendants drops
+    # the story cards; excluding the bottom bar's children drops the nav items,
+    # which are otherwise shaped identically.
+    SECTION_TABS = platform_locator(
+        android=(AppiumBy.XPATH,
+                 "//android.view.ViewGroup[@clickable='true' and android.widget.TextView"
+                 " and not(ancestor::android.widget.ScrollView)"
+                 " and not(parent::android.view.ViewGroup"
+                 "[android.view.ViewGroup[@content-desc='होम']])]"),
+        ios=(AppiumBy.XPATH, "//XCUIElementTypeSegmentedControl/XCUIElementTypeButton"),
     )
 
-    # Bottom tab bar.
+    # ---- Bottom nav: होम / वीडियो / (shorts) / ई-पेपर / प्रोफाइल ----
     BOTTOM_NAV = platform_locator(
-        android=(AppiumBy.XPATH, "//*[contains(@resource-id, 'bottom') or "
-                                 "contains(@resource-id, 'navigation')]"),
+        android=(AppiumBy.XPATH, _BOTTOM_NAV),
         ios=(AppiumBy.XPATH, "//XCUIElementTypeTabBar"),
     )
 
-    # Hamburger / drawer toggle.
+    BOTTOM_NAV_ITEMS = platform_locator(
+        android=(AppiumBy.XPATH, f"{_BOTTOM_NAV}/android.view.ViewGroup"),
+        ios=(AppiumBy.XPATH, "//XCUIElementTypeTabBar/XCUIElementTypeButton"),
+    )
+
+    # ---- Header ----
+    # Only the notification bell is described; the hamburger and search icons are
+    # bare SVGs. Both are located by position relative to the bell, which is the
+    # one stable anchor in the header row. Appium indexes this axis in document
+    # order, so [1] is the leftmost icon (hamburger) and last() the rightmost
+    # before the bell (search) — not the reverse-axis order XPath specifies.
+    NOTIFICATIONS_BUTTON = platform_locator(
+        android=(AppiumBy.ACCESSIBILITY_ID, "Unread notifications"),
+        ios=(AppiumBy.ACCESSIBILITY_ID, "notifications"),
+    )
+
     MENU_BUTTON = platform_locator(
-        android=(AppiumBy.ACCESSIBILITY_ID, "Open navigation drawer"),
+        android=(AppiumBy.XPATH,
+                 "(//android.widget.Button[@content-desc='Unread notifications']"
+                 "/preceding-sibling::android.view.ViewGroup[@clickable='true'])[1]"),
         ios=(AppiumBy.ACCESSIBILITY_ID, "menu"),
     )
 
+    SEARCH_BUTTON = platform_locator(
+        android=(AppiumBy.XPATH,
+                 "(//android.widget.Button[@content-desc='Unread notifications']"
+                 "/preceding-sibling::android.view.ViewGroup[@clickable='true'])[last()]"),
+        ios=(AppiumBy.ACCESSIBILITY_ID, "search"),
+    )
+
     # Interstitial ads and one-time prompts that cover the feed on cold start.
+    # These come from the ad SDK and the system, not from the React Native tree,
+    # so unlike everything else here they do carry resource-ids.
     DISMISS_BUTTONS = platform_locator(
         android=(AppiumBy.XPATH,
                  "//*[contains(@resource-id, 'close') or "
                  "contains(@resource-id, 'skip') or "
+                 "contains(@resource-id, 'dismiss') or "
                  "contains(@content-desc, 'Close') or "
-                 "contains(@content-desc, 'Dismiss')]"),
+                 "contains(@content-desc, 'Dismiss') or "
+                 "contains(@content-desc, 'Interstitial close')]"),
         ios=(AppiumBy.XPATH,
              "//XCUIElementTypeButton[contains(@name, 'Close') or contains(@name, 'Skip')]"),
     )
@@ -94,13 +142,17 @@ class HomeScreen(BaseScreen):
         """
         Wait for the home feed to finish loading past any splash screen.
 
+        Waits for a story card rather than for the feed container: the
+        ScrollView is laid out before the stories arrive over the network, so
+        its presence alone does not mean the screen is usable.
+
         Args:
             timeout: Maximum time to wait, in seconds
 
         Returns:
-            True when the scrollable feed is present
+            True when at least one story card has rendered
         """
-        return self.is_visible(self.FEED, timeout=timeout)
+        return self.is_visible(self.ARTICLE_CARDS, timeout=timeout)
 
     def dismiss_interstitials(self, attempts: int = 3) -> int:
         """
@@ -120,7 +172,7 @@ class HomeScreen(BaseScreen):
             try:
                 buttons[0].click()
                 dismissed += 1
-            except Exception:
+            except Exception:  # noqa: BLE001 - a vanishing overlay is a success, not an error
                 break
         return dismissed
 
@@ -136,20 +188,18 @@ class HomeScreen(BaseScreen):
     # ------------------------------------------------------------------ #
     # Feed content
     # ------------------------------------------------------------------ #
-    def get_headlines(self, min_length: int = 15) -> List[str]:
+    def get_headlines(self) -> List[str]:
         """
-        Return the headline texts currently rendered in the feed.
+        Return the headlines currently rendered in the feed.
 
-        Short strings are filtered out because the same TextView class is used
-        for category chips, timestamps and byline labels.
-
-        Args:
-            min_length: Minimum character count for a string to count as a headline
+        Read from each card's content-desc, which holds the full headline. The
+        TextViews inside a card would need filtering — they also carry category
+        chips and relative timestamps.
 
         Returns:
             List of headline strings, in feed order
         """
-        return [text for text in self.get_all_texts(self.HEADLINES) if len(text) >= min_length]
+        return self.get_all_attributes(self.ARTICLE_CARDS, "content-desc")
 
     def get_headline_count(self) -> int:
         """
@@ -177,7 +227,7 @@ class HomeScreen(BaseScreen):
             index: Zero-based position of the card to tap
 
         Returns:
-            The headline text of the opened article
+            The headline of the opened article
 
         Raises:
             IndexError: If fewer cards are rendered than the requested index
@@ -185,7 +235,7 @@ class HomeScreen(BaseScreen):
         cards = self.find_all(self.ARTICLE_CARDS)
         if index >= len(cards):
             raise IndexError(f"Requested card {index} but only {len(cards)} are rendered")
-        headline = (cards[index].text or "").strip()
+        headline = (cards[index].get_attribute("content-desc") or "").strip()
         cards[index].click()
         return headline
 
@@ -206,9 +256,63 @@ class HomeScreen(BaseScreen):
     # ------------------------------------------------------------------ #
     # Navigation
     # ------------------------------------------------------------------ #
+    def get_section_tabs(self) -> List[str]:
+        """
+        Return the section tabs above the feed.
+
+        Returns:
+            Tab labels, e.g. ['ताजा खबरें', 'आपके लिए', 'मेरा शहर']
+        """
+        return self.get_all_attributes(self.SECTION_TABS, "content-desc")
+
+    def open_section(self, name: str) -> bool:
+        """
+        Switch to a section tab by its label.
+
+        Args:
+            name: Tab label as displayed, e.g. 'मेरा शहर'
+
+        Returns:
+            True when the tab was found and tapped
+        """
+        locator = (AppiumBy.ACCESSIBILITY_ID, name)
+        if not self.is_visible(locator, timeout=5):
+            return False
+        self.click(locator)
+        return True
+
+    def get_bottom_nav_labels(self) -> List[str]:
+        """
+        Return the labels shown in the bottom tab bar.
+
+        The centre shorts button is unlabelled and so is absent from the result.
+
+        Returns:
+            List of tab labels; empty when the bottom nav is not rendered
+        """
+        if not self.is_present(self.BOTTOM_NAV):
+            return []
+        return self.get_all_attributes(self.BOTTOM_NAV_ITEMS, "content-desc")
+
+    def open_bottom_nav(self, name: str) -> bool:
+        """
+        Tap a bottom nav destination by its label.
+
+        Args:
+            name: Nav label as displayed, e.g. 'ई-पेपर'
+
+        Returns:
+            True when the destination was found and tapped
+        """
+        locator = (AppiumBy.ACCESSIBILITY_ID, name)
+        if not self.is_visible(locator, timeout=5):
+            return False
+        self.click(locator)
+        return True
+
     def open_navigation_drawer(self) -> bool:
         """
-        Open the side navigation drawer.
+        Open the side navigation drawer from the header.
 
         Returns:
             True when the drawer toggle was found and tapped
@@ -218,24 +322,36 @@ class HomeScreen(BaseScreen):
         self.click(self.MENU_BUTTON)
         return True
 
-    def get_bottom_nav_labels(self) -> List[str]:
+    def open_search(self) -> bool:
         """
-        Return the labels shown in the bottom tab bar.
+        Open search from the header.
 
         Returns:
-            List of tab labels; empty when the app has no bottom nav
+            True when the search icon was found and tapped
         """
-        if not self.is_present(self.BOTTOM_NAV):
-            return []
-        nav_locator = (
-            self.BOTTOM_NAV[0],
-            self.BOTTOM_NAV[1] + "//*[@text != '' or @label != '']",
-        )
-        return self.get_all_texts(nav_locator)
+        if not self.is_visible(self.SEARCH_BUTTON, timeout=5):
+            return False
+        self.click(self.SEARCH_BUTTON)
+        return True
+
+    def open_notifications(self) -> bool:
+        """
+        Open the notifications screen from the header bell.
+
+        Returns:
+            True when the bell was found and tapped
+        """
+        if not self.is_visible(self.NOTIFICATIONS_BUTTON, timeout=5):
+            return False
+        self.click(self.NOTIFICATIONS_BUTTON)
+        return True
 
     def open_category(self, name: str) -> bool:
         """
-        Open a category/section by its visible name (e.g. 'खेल', 'ई-पेपर').
+        Open a category/section by its visible name.
+
+        Tries the section tabs first, then falls back to scrolling the feed for
+        a matching label — categories appear in both places depending on build.
 
         Args:
             name: Category label as displayed in the app
@@ -243,8 +359,10 @@ class HomeScreen(BaseScreen):
         Returns:
             True when the category was found and tapped
         """
+        if self.open_section(name):
+            return True
         if not self.scroll_to_text(name):
             return False
-        locator = (AppiumBy.XPATH, f'//*[@text="{name}" or @label="{name}" or @name="{name}"]')
+        locator = (AppiumBy.XPATH, f'//*[@text="{name}" or @content-desc="{name}"]')
         self.click(locator)
         return True

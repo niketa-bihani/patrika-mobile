@@ -61,18 +61,52 @@ started automatically unless one is already listening on the configured port
 
 ## Locators
 
-`screens/home_screen.py` currently uses *structural* locators (scrollable
-containers, widget classes, partial resource-id matches) because they have not
-yet been verified against a running device. To pin down the real ids:
+The Android app is a **React Native** surface. It emits exactly two
+resource-ids — `action_bar_root` and `android:id/content` — so nothing on the
+screen can be located by id. Every locator in `screens/home_screen.py` is
+anchored on `content-desc` instead, which the app does set on each section tab,
+story card and nav item.
+
+Two things follow from that, and both have already bitten:
+
+- **A story card's headline is its `content-desc`, not its text.** The
+  TextViews inside a card also carry category chips (`@ नई दिल्ली`) and relative
+  timestamps (`51 मिनट पहले`), so reading text needs filtering where reading
+  the description is exact.
+- **Three elements report `scrollable='true'`** — a ViewPager and RecyclerView
+  for the horizontal section pager, plus the ScrollView holding the vertical
+  feed. A bare `//*[@scrollable='true']` matches the pager first and scrolls the
+  wrong axis, so `FEED` names the ScrollView by class.
+
+When the app's layout changes, re-run the discovery helper:
 
 ```powershell
 .venv\Scripts\python.exe -m pytest tests\test_locator_discovery.py -s
 ```
 
 It writes the live view hierarchy to `reports/page-source/home-screen.xml` and
-prints every `resource-id` and `content-desc` on screen. Replace the
-placeholders in `HomeScreen` with those values, then tighten the assertions in
-`tests/test_home_screen.py`.
+prints every `resource-id` and `content-desc` on screen.
+
+## Connecting a device
+
+If `adb devices` is empty while the phone is plugged in, check Device Manager
+before anything else. Windows may have bound the generic **WinUsb Device**
+driver to the phone's ADB interface; `adb` only finds devices exposing Google's
+ADB interface GUID, so it reports nothing even though the hardware enumerated
+fine. Installing the Google USB Driver (Android Studio → SDK Manager → SDK
+Tools) fixes it.
+
+Wireless debugging sidesteps the driver stack entirely and needs no admin
+rights:
+
+```powershell
+adb pair 192.168.1.8:<pairing-port> <6-digit-code>   # from the pairing dialog
+adb connect 192.168.1.8:<connect-port>               # from the main screen
+```
+
+The two ports differ, and the pairing code expires when you leave the dialog.
+`adb mdns services` is supposed to discover both automatically but returns
+nothing on Windows when the network profile is *Public*.
 
 ## Failure output
 

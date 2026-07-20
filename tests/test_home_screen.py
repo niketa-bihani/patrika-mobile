@@ -3,15 +3,23 @@ Home Screen Tests
 Verifies the Patrika app launches, renders its news feed and responds to the
 basic feed interactions.
 
-These are launch/feed smoke tests written against the structural locators in
-`screens/home_screen.py`. Once `tests/test_locator_discovery.py` has been run
-on a real device and the exact resource-ids are known, the assertions here can
-be tightened (specific section names, headline containers, tab labels).
+Written against the content-desc locators in `screens/home_screen.py`, which
+were verified on a real device — see that module's docstring for why the app
+exposes no resource-ids to locate by.
+
+The tab and nav labels asserted below are the app's own Hindi strings. They are
+hardcoded on purpose: they are the product's user-visible contract, and a build
+that renamed or dropped one should fail here rather than pass a shape-only check.
 """
 
 import pytest
 
 from config.settings import AndroidSettings
+
+# The section tabs above the feed, and the labelled bottom nav destinations.
+# The centre shorts button carries no label and so is not listed.
+SECTION_TABS = ["ताजा खबरें", "आपके लिए", "मेरा शहर"]
+BOTTOM_NAV = ["होम", "वीडियो", "ई-पेपर", "प्रोफाइल"]
 
 
 @pytest.mark.home
@@ -51,6 +59,34 @@ class TestHomeScreen:
         Verify the feed contains story cards.
         """
         assert home_screen.get_article_card_count() > 0, "Feed rendered no story cards"
+
+    @pytest.mark.smoke
+    def test_section_tabs_are_present(self, home_screen):
+        """
+        Verify the three feed section tabs render above the feed.
+        """
+        assert home_screen.get_section_tabs() == SECTION_TABS
+
+    @pytest.mark.smoke
+    def test_bottom_nav_destinations_are_present(self, home_screen):
+        """
+        Verify the bottom bar offers the app's four labelled destinations.
+        """
+        assert home_screen.get_bottom_nav_labels() == BOTTOM_NAV
+
+    @pytest.mark.regression
+    def test_switching_section_keeps_feed_populated(self, home_screen):
+        """
+        Verify switching to another section rebuilds the feed with stories.
+        """
+        try:
+            assert home_screen.open_section("आपके लिए"), "Could not tap the 'आपके लिए' tab"
+            assert home_screen.wait_until_loaded(), "Feed did not reload after switching section"
+            assert home_screen.get_headlines(), "Section rendered no headlines"
+        finally:
+            # The driver is session-scoped, so leaving another tab selected
+            # would silently change what every later test is looking at.
+            home_screen.open_section(SECTION_TABS[0])
 
     @pytest.mark.regression
     def test_scrolling_loads_more_stories(self, home_screen):

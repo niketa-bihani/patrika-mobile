@@ -234,6 +234,32 @@ class BaseScreen:
                 texts.append(value)
         return texts
 
+    def get_all_attributes(self, locator: Locator, attribute: str) -> List[str]:
+        """
+        Get one attribute from every element matching a locator.
+
+        The text-based sibling `get_all_texts` is useless on a screen whose
+        labels live in `content-desc` rather than `text` — React Native and
+        Compose surfaces are usually of that kind.
+
+        Args:
+            locator: (strategy, value) tuple
+            attribute: Attribute name, e.g. 'content-desc'
+
+        Returns:
+            List of non-empty attribute values
+        """
+        values = []
+        for element in self.find_all(locator):
+            try:
+                value = (element.get_attribute(attribute) or "").strip()
+            except StaleElementReferenceException:
+                continue
+            # uiautomator2 reports an unset attribute as the string "null".
+            if value and value != "null":
+                values.append(value)
+        return values
+
     def get_attribute(self, locator: Locator, attribute: str) -> Optional[str]:
         """
         Get an attribute value from an element.
