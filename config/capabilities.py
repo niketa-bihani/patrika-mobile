@@ -1,0 +1,123 @@
+"""
+Appium Capabilities Builder
+
+Translates the values in `config.settings` into the typed Appium options
+objects (`UiAutomator2Options` / `XCUITestOptions`) that the driver factory
+hands to the Appium server.
+"""
+
+from typing import Any, Dict, Optional
+
+from appium.options.android import UiAutomator2Options
+from appium.options.ios import XCUITestOptions
+
+from config.settings import ANDROID, IOS, AndroidSettings, IOSSettings, get_platform
+
+
+def build_android_options(overrides: Optional[Dict[str, Any]] = None) -> UiAutomator2Options:
+    """
+    Build Android (uiautomator2) capabilities.
+
+    The Patrika app is installed from the Play Store, so the session targets it
+    by package rather than by APK. When ANDROID_APP_ACTIVITY is left blank the
+    uiautomator2 driver resolves the launcher activity itself, and
+    `appWaitActivity='*'` stops the session failing on splash/interstitial
+    screens that differ from the launcher activity.
+
+    Args:
+        overrides: Extra capabilities merged in last (wins over env settings)
+
+    Returns:
+        Configured UiAutomator2Options instance
+    """
+    cfg = AndroidSettings.from_env()
+    options = UiAutomator2Options()
+
+    options.platform_name = "Android"
+    options.automation_name = "UiAutomator2"
+    options.device_name = cfg.device_name
+    options.no_reset = cfg.no_reset
+    options.full_reset = cfg.full_reset
+    options.auto_grant_permissions = cfg.auto_grant_permissions
+    options.new_command_timeout = cfg.new_command_timeout
+
+    if cfg.udid:
+        options.udid = cfg.udid
+    if cfg.platform_version:
+        options.platform_version = cfg.platform_version
+    if cfg.avd:
+        options.avd = cfg.avd
+
+    if cfg.app_path:
+        # An explicit build takes precedence over the installed Play Store app.
+        options.app = cfg.app_path
+    elif cfg.app_package:
+        options.app_package = cfg.app_package
+        if cfg.app_activity:
+            options.app_activity = cfg.app_activity
+        options.set_capability("appWaitActivity", "*")
+
+    # Ride out slow cold starts on low-end devices and emulators.
+    options.set_capability("appWaitDuration", 60000)
+    options.set_capability("uiautomator2ServerLaunchTimeout", 90000)
+    options.set_capability("adbExecTimeout", 60000)
+
+    for key, value in (overrides or {}).items():
+        options.set_capability(key, value)
+    return options
+
+
+def build_ios_options(overrides: Optional[Dict[str, Any]] = None) -> XCUITestOptions:
+    """
+    Build iOS (XCUITest) capabilities.
+
+    Args:
+        overrides: Extra capabilities merged in last (wins over env settings)
+
+    Returns:
+        Configured XCUITestOptions instance
+    """
+    cfg = IOSSettings.from_env()
+    options = XCUITestOptions()
+
+    options.platform_name = "iOS"
+    options.automation_name = "XCUITest"
+    options.device_name = cfg.device_name
+    options.platform_version = cfg.platform_version
+    options.no_reset = cfg.no_reset
+    options.new_command_timeout = cfg.new_command_timeout
+
+    if cfg.udid:
+        options.udid = cfg.udid
+    if cfg.app_path:
+        options.app = cfg.app_path
+    elif cfg.bundle_id:
+        options.bundle_id = cfg.bundle_id
+
+    options.set_capability("wdaLaunchTimeout", 120000)
+
+    for key, value in (overrides or {}).items():
+        options.set_capability(key, value)
+    return options
+
+
+def build_options(platform: Optional[str] = None, overrides: Optional[Dict[str, Any]] = None):
+    """
+    Build capabilities for the requested (or configured) mobile platform.
+
+    Args:
+        platform: 'android' or 'ios'; defaults to MOBILE_PLATFORM from .env
+        overrides: Extra capabilities merged in last
+
+    Returns:
+        UiAutomator2Options or XCUITestOptions
+
+    Raises:
+        ValueError: If the platform is not supported
+    """
+    target = (platform or get_platform()).lower()
+    if target == ANDROID:
+        return build_android_options(overrides)
+    if target == IOS:
+        return build_ios_options(overrides)
+    raise ValueError(f"Unsupported mobile platform: {target!r} (expected 'android' or 'ios')")

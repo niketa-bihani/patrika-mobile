@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Pytest / tooling caches
+.pytest_cache/
+.mypy_cache/
+
+# Environment — real credentials and device ids stay local
+.env
+web/.env
+
+# Test output
+reports/
+test-results/
+playwright-report/
+.playwright-mcp/
+
+# Node (Appium is installed globally, but keep this safe)
+node_modules/
+
+# Editors / OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,445 @@
+"""
+Base Screen class for all screen objects in the mobile automation framework.
+Provides common utilities for app interactions.
+
+Deliberately mirrors the method names of the web layer's
+`web/pages/base_page.py` BasePage (click, fill_input, get_text, is_visible,
+wait_for_element, take_screenshot, go_back...) so a test reads the same whether
+it drives the website or the app. The bodies differ — Playwright is async and
+selector-string based, Appium is synchronous and locator-tuple based — but the
+vocabulary does not.
+"""
+
+import os
+from typing import List, Optional, Tuple
+
+from appium.webdriver.common.appiumby import AppiumBy
+from appium.webdriver.webdriver import WebDriver
+from appium.webdriver.webelement import WebElement
+from selenium.common.exceptions import (
+    NoSuchElementException,
+    StaleElementReferenceException,
+    TimeoutException,
+    WebDriverException,
+)
+from selenium.webdriver.common.actions import interaction
+from selenium.webdriver.common.actions.action_builder import ActionBuilder
+from selenium.webdriver.common.actions.pointer_input import PointerInput
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.support.ui import WebDriverWait
+
+from config.settings import ANDROID, element_timeout, get_platform
+
+
+# A locator is a (strategy, value) tuple, e.g. (AppiumBy.ID, "com.app:id/title").
+Locator = Tuple[str, str]
+
+
+def platform_locator(android: Locator, ios: Locator) -> Locator:
+    """
+    Pick the locator matching the platform under test.
+
+    Lets a single screen object serve both Android and iOS:
+
+        TITLE = platform_locator(
+            android=(AppiumBy.ID, "com.vserv.rajasthanpatrika:id/toolbar_title"),
+            ios=(AppiumBy.ACCESSIBILITY_ID, "Patrika"),
+        )
+
+    Args:
+        android: Locator to use when MOBILE_PLATFORM=android
+        ios: Locator to use when MOBILE_PLATFORM=ios
+
+    Returns:
+        The locator for the configured platform
+    """
+    return android if get_platform() == ANDROID else ios
+
+
+class BaseScreen:
+    """
+    Base class for all screen objects.
+    Contains common methods for element interaction, waiting and navigation.
+    """
+
+    def __init__(self, driver: WebDriver, timeout: Optional[int] = None):
+        """
+        Initialize the base screen with an Appium driver.
+
+        Args:
+            driver: Appium WebDriver instance
+            timeout: Default explicit-wait timeout in seconds; falls back to
+                MOBILE_ELEMENT_TIMEOUT from .env
+        """
+        self.driver = driver
+        self.timeout = timeout or element_timeout()
+
+    # ------------------------------------------------------------------ #
+    # Element lookup & waiting
+    # ------------------------------------------------------------------ #
+    def wait_for_element(self, locator: Locator, timeout: Optional[int] = None) -> WebElement:
+        """
+        Wait for an element to be present in the view hierarchy.
+
+        Args:
+            locator: (strategy, value) tuple
+            timeout: Override for the default wait, in seconds
+
+        Returns:
+            The located WebElement
+
+        Raises:
+            TimeoutException: If the element never appears
+        """
+        return WebDriverWait(self.driver, timeout or self.timeout).until(
+            EC.presence_of_element_located(locator)
+        )
+
+    def wait_for_visible(self, locator: Locator, timeout: Optional[int] = None) -> WebElement:
+        """
+        Wait for an element to be present and displayed.
+
+        Args:
+            locator: (strategy, value) tuple
+            timeout: Override for the default wait, in seconds
+
+        Returns:
+            The visible WebElement
+
+        Raises:
+            TimeoutException: If the element never becomes visible
+        """
+        return WebDriverWait(self.driver, timeout or self.timeout).until(
+            EC.visibility_of_element_located(locator)
+        )
+
+    def wait_for_element_gone(self, locator: Locator, timeout: Optional[int] = None) -> bool:
+        """
+        Wait for an element to disappear (splash screens, spinners, ad overlays).
+
+        Args:
+            locator: (strategy, value) tuple
+            timeout: Override for the default wait, in seconds
+
+        Returns:
+            True once the element is gone, False if it was still there on timeout
+        """
+        try:
+            WebDriverWait(self.driver, timeout or self.timeout).until(
+                EC.invisibility_of_element_located(locator)
+            )
+            return True
+        except TimeoutException:
+            return False
+
+    def find(self, locator: Locator, timeout: Optional[int] = None) -> WebElement:
+        """
+        Find a single element, waiting for it to appear.
+
+        Args:
+            locator: (strategy, value) tuple
+            timeout: Override for the default wait, in seconds
+
+        Returns:
+            The located WebElement
+        """
+        return self.wait_for_element(locator, timeout)
+
+    def find_all(self, locator: Locator) -> List[WebElement]:
+        """
+        Find all elements matching a locator, without waiting.
+
+        Args:
+            locator: (strategy, value) tuple
+
+        Returns:
+            List of matching elements; empty when none match
+        """
+        try:
+            return self.driver.find_elements(*locator)
+        except (NoSuchElementException, WebDriverException):
+            return []
+
+    def count(self, locator: Locator) -> int:
+        """
+        Count the elements matching a locator.
+
+        Args:
+            locator: (strategy, value) tuple
+
+        Returns:
+            Number of matching elements
+        """
+        return len(self.find_all(locator))
+
+    # ------------------------------------------------------------------ #
+    # Interaction
+    # ------------------------------------------------------------------ #
+    def click(self, locator: Locator, timeout: Optional[int] = None) -> None:
+        """
+        Tap an element once it is clickable.
+
+        Args:
+            locator: (strategy, value) tuple
+            timeout: Override for the default wait, in seconds
+        """
+        WebDriverWait(self.driver, timeout or self.timeout).until(
+            EC.element_to_be_clickable(locator)
+        ).click()
+
+    def fill_input(self, locator: Locator, text: str, clear: bool = True) -> None:
+        """
+        Type text into an input field.
+
+        Args:
+            locator: (strategy, value) tuple
+            text: Text to enter
+            clear: Whether to clear any existing value first
+        """
+        element = self.wait_for_visible(locator)
+        if clear:
+            element.clear()
+        element.send_keys(text)
+
+    def get_text(self, locator: Locator, timeout: Optional[int] = None) -> str:
+        """
+        Get the text content of an element.
+
+        Args:
+            locator: (strategy, value) tuple
+            timeout: Override for the default wait, in seconds
+
+        Returns:
+            The element's text, stripped
+        """
+        return (self.wait_for_element(locator, timeout).text or "").strip()
+
+    def get_all_texts(self, locator: Locator) -> List[str]:
+        """
+        Get the text of every element matching a locator.
+
+        Args:
+            locator: (strategy, value) tuple
+
+        Returns:
+            List of non-empty text values
+        """
+        texts = []
+        for element in self.find_all(locator):
+            try:
+                value = (element.text or "").strip()
+            except StaleElementReferenceException:
+                continue
+            if value:
+                texts.append(value)
+        return texts
+
+    def get_attribute(self, locator: Locator, attribute: str) -> Optional[str]:
+        """
+        Get an attribute value from an element.
+
+        Args:
+            locator: (strategy, value) tuple
+            attribute: Attribute name, e.g. 'content-desc', 'enabled', 'text'
+
+        Returns:
+            Attribute value, or None when unset
+        """
+        return self.wait_for_element(locator).get_attribute(attribute)
+
+    def is_visible(self, locator: Locator, timeout: int = 5) -> bool:
+        """
+        Check whether an element is visible, without failing the test.
+
+        Args:
+            locator: (strategy, value) tuple
+            timeout: How long to wait, in seconds
+
+        Returns:
+            True if visible within the timeout, False otherwise
+        """
+        try:
+            return self.wait_for_visible(locator, timeout).is_displayed()
+        except (TimeoutException, NoSuchElementException, StaleElementReferenceException):
+            return False
+
+    def is_present(self, locator: Locator) -> bool:
+        """
+        Check whether an element exists in the hierarchy at all.
+
+        Args:
+            locator: (strategy, value) tuple
+
+        Returns:
+            True when at least one element matches
+        """
+        return self.count(locator) > 0
+
+    # ------------------------------------------------------------------ #
+    # Gestures
+    # ------------------------------------------------------------------ #
+    def swipe(self, start_x: int, start_y: int, end_x: int, end_y: int,
+              duration_ms: int = 600) -> None:
+        """
+        Perform a swipe between two points.
+
+        Implemented with the W3C actions API rather than a driver convenience
+        method so it behaves identically on uiautomator2 and XCUITest.
+
+        Args:
+            start_x: Starting X coordinate
+            start_y: Starting Y coordinate
+            end_x: Ending X coordinate
+            end_y: Ending Y coordinate
+            duration_ms: Duration of the swipe movement in milliseconds
+        """
+        touch = PointerInput(interaction.POINTER_TOUCH, "touch")
+        actions = ActionBuilder(self.driver, mouse=touch)
+        actions.pointer_action.move_to_location(start_x, start_y)
+        actions.pointer_action.pointer_down()
+        actions.pointer_action.pause(duration_ms / 1000)
+        actions.pointer_action.move_to_location(end_x, end_y)
+        actions.pointer_action.pointer_up()
+        actions.perform()
+
+    def swipe_up(self, ratio: float = 0.6) -> None:
+        """
+        Swipe up, scrolling the content further down the feed.
+
+        Args:
+            ratio: Fraction of screen height to travel, 0-1
+        """
+        size = self.driver.get_window_size()
+        width, height = size["width"], size["height"]
+        start_y = int(height * 0.75)
+        end_y = max(int(start_y - height * ratio), 0)
+        self.swipe(width // 2, start_y, width // 2, end_y)
+
+    def swipe_down(self, ratio: float = 0.6) -> None:
+        """
+        Swipe down, scrolling the content back up the feed.
+
+        Args:
+            ratio: Fraction of screen height to travel, 0-1
+        """
+        size = self.driver.get_window_size()
+        width, height = size["width"], size["height"]
+        start_y = int(height * 0.25)
+        end_y = min(int(start_y + height * ratio), height - 1)
+        self.swipe(width // 2, start_y, width // 2, end_y)
+
+    def scroll_to_text(self, text: str, max_swipes: int = 8) -> bool:
+        """
+        Scroll until an element containing the given text is on screen.
+
+        Uses UiScrollable on Android (a single native call) and falls back to
+        repeated swipes on iOS.
+
+        Args:
+            text: Text to scroll into view
+            max_swipes: Swipe attempts before giving up (iOS path only)
+
+        Returns:
+            True when the text was found, False otherwise
+        """
+        escaped = text.replace('"', '\\"')
+        if get_platform() == ANDROID:
+            selector = (
+                "new UiScrollable(new UiSelector().scrollable(true))"
+                f'.scrollIntoView(new UiSelector().textContains("{escaped}"))'
+            )
+            try:
+                self.driver.find_element(AppiumBy.ANDROID_UIAUTOMATOR, selector)
+                return True
+            except WebDriverException:
+                return False
+
+        target = (
+            AppiumBy.XPATH,
+            f'//*[contains(@name, "{escaped}") or contains(@label, "{escaped}")]',
+        )
+        for _ in range(max_swipes):
+            if self.is_present(target):
+                return True
+            self.swipe_up()
+        return self.is_present(target)
+
+    # ------------------------------------------------------------------ #
+    # App & device level
+    # ------------------------------------------------------------------ #
+    def go_back(self) -> None:
+        """Navigate back (Android hardware back button; back gesture on iOS)."""
+        self.driver.back()
+
+    def hide_keyboard(self) -> None:
+        """Dismiss the on-screen keyboard, ignoring the error when none is shown."""
+        try:
+            self.driver.hide_keyboard()
+        except WebDriverException:
+            pass
+
+    def get_current_activity(self) -> str:
+        """
+        Get the foreground Android activity name.
+
+        Returns:
+            Activity name, or an empty string on iOS or when unavailable
+        """
+        try:
+            return self.driver.current_activity or ""
+        except WebDriverException:
+            return ""
+
+    def get_current_package(self) -> str:
+        """
+        Get the foreground Android package name.
+
+        Returns:
+            Package name, or an empty string on iOS or when unavailable
+        """
+        try:
+            return self.driver.current_package or ""
+        except WebDriverException:
+            return ""
+
+    def get_page_source(self) -> str:
+        """
+        Get the current screen's XML hierarchy.
+
+        Returns:
+            The page source XML
+        """
+        return self.driver.page_source
+
+    def dump_page_source(self, filename: str) -> str:
+        """
+        Save the current screen hierarchy to a file for locator discovery.
+
+        Args:
+            filename: File name to write under reports/page-source/
+
+        Returns:
+            Path to the written file
+        """
+        output_dir = "reports/page-source"
+        os.makedirs(output_dir, exist_ok=True)
+        path = os.path.join(output_dir, filename)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(self.get_page_source())
+        return path
+
+    def take_screenshot(self, filename: str) -> str:
+        """
+        Take a screenshot and save it.
+
+        Args:
+            filename: Name of the screenshot file
+
+        Returns:
+            Path to the saved screenshot
+        """
+        screenshot_dir = "reports/screenshots"
+        os.makedirs(screenshot_dir, exist_ok=True)
+        path = os.path.join(screenshot_dir, filename)
+        self.driver.get_screenshot_as_file(path)
+        return path
