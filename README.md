@@ -5,10 +5,10 @@ Two automation layers, one repo, one configuration file.
 | Layer | Tool | Target | Lives in |
 | --- | --- | --- | --- |
 | Mobile | Appium (sync) | Patrika Hindi News app (Android/iOS) | repo root |
-| Web | Playwright (async) | www.patrika.com | `web/` |
+| Web | Playwright (async) | www.patrika.com | `patrika-web/` |
 
 The screen objects in `screens/` deliberately mirror the method names of the
-page objects in `web/pages/`, so a test reads the same whether it drives the
+page objects in `patrika-web/pages/`, so a test reads the same whether it drives the
 site or the app.
 
 ```
@@ -20,7 +20,7 @@ patrika-mobile/
 ├── conftest.py        # mobile fixtures: device guard, server, driver, screenshots
 ├── pytest.ini         # mobile pytest config (testpaths = tests)
 ├── .env               # single source of config for BOTH layers (gitignored)
-└── web/               # the Playwright suite, self-contained with its own conftest/pytest.ini
+└── patrika-web/       # the Playwright suite, self-contained with its own conftest/pytest.ini
 ```
 
 ## Setup
@@ -47,10 +47,10 @@ Mobile — from the repo root, with a device attached (`adb devices`):
 .venv\Scripts\python.exe -m pytest -m "not slow"
 ```
 
-Web — from `web/`:
+Web — from `patrika-web/`:
 
 ```powershell
-cd web
+cd patrika-web
 ..\.venv\Scripts\python.exe -m pytest
 ```
 

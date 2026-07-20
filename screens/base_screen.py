@@ -3,7 +3,7 @@ Base Screen class for all screen objects in the mobile automation framework.
 Provides common utilities for app interactions.
 
 Deliberately mirrors the method names of the web layer's
-`web/pages/base_page.py` BasePage (click, fill_input, get_text, is_visible,
+`patrika-web/pages/base_page.py` BasePage (click, fill_input, get_text, is_visible,
 wait_for_element, take_screenshot, go_back...) so a test reads the same whether
 it drives the website or the app. The bodies differ — Playwright is async and
 selector-string based, Appium is synchronous and locator-tuple based — but the

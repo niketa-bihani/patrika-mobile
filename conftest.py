@@ -5,7 +5,7 @@ Owns the session lifecycle: start/reuse an Appium server, open one app session
 for the whole run, hand each test a ready screen object, and capture a
 screenshot plus the view hierarchy whenever a test fails.
 
-The nested web/ suite has its own conftest.py for Playwright; the two never
+The nested patrika-web/ suite has its own conftest.py for Playwright; the two never
 share a session.
 """
 

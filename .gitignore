@@ -11,7 +11,7 @@ venv/
 
 # Environment — real credentials and device ids stay local
 .env
-web/.env
+patrika-web/.env
 
 # Test output
 reports/
@@ -21,6 +21,9 @@ playwright-report/
 
 # Node (Appium is installed globally, but keep this safe)
 node_modules/
+
+# Local tool state
+.claude/settings.local.json
 
 # Editors / OS
 .DS_Store
