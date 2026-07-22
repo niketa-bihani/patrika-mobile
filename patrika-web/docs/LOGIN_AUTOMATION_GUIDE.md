@@ -374,7 +374,7 @@ For issues or questions:
 1. Check this guide
 2. Review test logs
 3. Run in debug mode: `.venv\Scripts\python -m pytest -vv -s --pdb`
-4. Check framework docs: `README_PYTHON.md`
+4. Check framework docs: [../README.md](../README.md)
 
 ---
 
