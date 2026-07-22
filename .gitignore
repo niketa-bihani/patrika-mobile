@@ -8,23 +8,35 @@ venv/
 # Pytest / tooling caches
 .pytest_cache/
 .mypy_cache/
+.coverage
+htmlcov/
 
-# Environment — real credentials and device ids stay local
+# Environment — real credentials and device ids stay local.
+# `.env` (no slash) matches the file in every layer, so the one root .env is
+# ignored and any stray per-layer .env would be too.
 .env
-patrika-web/.env
+.env.local
 
 # Test output
 reports/
 test-results/
 playwright-report/
+blob-report/
 .playwright-mcp/
 
 # Node (Appium is installed globally, but keep this safe)
 node_modules/
 
+# Build artifacts
+dist/
+build/
+
 # Local tool state
 .claude/settings.local.json
 
 # Editors / OS
+.vscode/
+.idea/
+*.swp
 .DS_Store
 Thumbs.db

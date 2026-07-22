@@ -1,49 +1,59 @@
 """
-Pytest Configuration and Fixtures
-Contains fixtures and configuration for pytest and Playwright.
+Pytest configuration and fixtures — web (Playwright) layer.
+
+Reads the shared root `.env` through `config.settings.WebSettings`, the same
+source the mobile and api layers use, so the whole framework is configured from
+one file. There is no `.env` or settings of its own in this folder.
 """
 
+import sys
+from pathlib import Path
+
 import pytest
-import os
 from playwright.async_api import async_playwright, Browser, BrowserContext, Page
-from dotenv import load_dotenv
 
+# Make the shared `config` package (repo root) importable from this layer.
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
-# Load environment variables
-load_dotenv()
+from config.settings import WebSettings  # noqa: E402
 
 
 @pytest.fixture(scope="session")
-async def browser():
+def web_settings() -> WebSettings:
+    """Web configuration, read from the shared root .env."""
+    return WebSettings.from_env()
+
+
+@pytest.fixture(scope="session")
+async def browser(web_settings: WebSettings):
     """
-    Fixture to provide a browser instance for the test session.
-    
+    A browser instance for the session.
+
     Yields:
         Playwright Browser object
     """
-    # HEADED=true in the environment (.env) runs a visible browser; otherwise headless.
-    headless = os.getenv("HEADED", "false").lower() != "true"
-    slow_mo = int(os.getenv("SLOW_MO", "0"))
     async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=headless, slow_mo=slow_mo)
+        # BROWSER in .env selects the engine; anything unexpected falls back to
+        # chromium rather than erroring the whole run.
+        launcher = getattr(p, web_settings.browser, p.chromium)
+        browser = await launcher.launch(
+            headless=web_settings.headless, slow_mo=web_settings.slow_mo
+        )
         yield browser
         await browser.close()
 
 
 @pytest.fixture
-async def context(browser: Browser) -> BrowserContext:
+async def context(browser: Browser, web_settings: WebSettings) -> BrowserContext:
     """
-    Fixture to provide a new browser context for each test.
-    
-    Args:
-        browser: Browser instance from session fixture
-        
+    A fresh browser context per test.
+
     Yields:
         Playwright BrowserContext object
     """
-    context = await browser.new_context(
-        base_url=os.getenv("BASE_URL", "https://www.patrika.com")
-    )
+    context = await browser.new_context(base_url=web_settings.base_url)
     yield context
     await context.close()
 
@@ -51,11 +61,8 @@ async def context(browser: Browser) -> BrowserContext:
 @pytest.fixture
 async def page(context: BrowserContext) -> Page:
     """
-    Fixture to provide a new page for each test.
-    
-    Args:
-        context: BrowserContext instance from context fixture
-        
+    A fresh page per test.
+
     Yields:
         Playwright Page object
     """
@@ -65,61 +72,36 @@ async def page(context: BrowserContext) -> Page:
 
 
 @pytest.fixture
-def base_url() -> str:
-    """
-    Fixture to provide the base URL for tests.
-    
-    Returns:
-        Base URL from environment or default
-    """
-    return os.getenv("BASE_URL", "https://www.patrika.com")
+def base_url(web_settings: WebSettings) -> str:
+    """The site base URL."""
+    return web_settings.base_url
+
+
+@pytest.fixture
+def test_timeout(web_settings: WebSettings) -> int:
+    """Default timeout in milliseconds."""
+    return web_settings.timeout
+
+
+@pytest.fixture
+def headless(web_settings: WebSettings) -> bool:
+    """Whether the browser runs headless."""
+    return web_settings.headless
 
 
 @pytest.fixture(autouse=False)
 async def setup_teardown(page: Page):
-    """
-    Setup and teardown for each test.
-    
-    Args:
-        page: Page fixture
-    """
-    # Setup: Navigate to base URL
-    base_url = os.getenv("BASE_URL", "https://www.patrika.com")
-    
+    """Per-test setup/teardown: clears cookies after the test."""
     yield
-    
-    # Teardown: Clear cookies and cache
     await page.context.clear_cookies()
 
 
-@pytest.fixture
-def test_timeout() -> int:
-    """
-    Fixture to provide test timeout.
-    
-    Returns:
-        Timeout in milliseconds
-    """
-    return int(os.getenv("TIMEOUT", "30000"))
-
-
-@pytest.fixture
-def headless() -> bool:
-    """
-    Fixture to determine if browser runs in headless mode.
-    
-    Returns:
-        True for headless, False for headed
-    """
-    return os.getenv("HEADED", "false").lower() != "true"
-
-
 def pytest_configure(config):
-    """
-    Configure pytest with custom markers.
-    """
+    """Register the web-layer markers."""
     config.addinivalue_line("markers", "smoke: mark test as smoke test")
     config.addinivalue_line("markers", "regression: mark test as regression test")
     config.addinivalue_line("markers", "critical: mark test as critical test")
     config.addinivalue_line("markers", "slow: mark test as slow running")
     config.addinivalue_line("markers", "integration: mark test as integration test")
+    config.addinivalue_line("markers", "login: mark test as login-related")
+    config.addinivalue_line("markers", "home: mark test as homepage-related")

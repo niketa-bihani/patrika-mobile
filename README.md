@@ -1,27 +1,35 @@
 # Patrika Automation Framework
 
-Two automation layers, one repo, one configuration file.
+Three automation layers, one repo, one configuration file.
 
 | Layer | Tool | Target | Lives in |
 | --- | --- | --- | --- |
 | Mobile | Appium (sync) | Patrika Hindi News app (Android/iOS) | repo root |
 | Web | Playwright (async) | www.patrika.com | `patrika-web/` |
+| API | Playwright APIRequestContext (async) | Patrika GraphQL/REST backend | `patrika-api/` |
 
-The screen objects in `screens/` deliberately mirror the method names of the
-page objects in `patrika-web/pages/`, so a test reads the same whether it drives the
-site or the app.
+Every layer reads the **same root `.env`** through the shared `config/` package —
+there is no per-layer `.env`, `requirements.txt`, or `.gitignore`. The screen
+objects in `screens/` deliberately mirror the method names of the page objects
+in `patrika-web/pages/`, so a test reads the same whether it drives the site or
+the app.
 
 ```
 patrika-mobile/
-├── config/            # settings + Appium capability builders (shared by both layers)
+├── config/            # settings + Appium capability builders — shared by ALL layers
 ├── core/              # Appium server lifecycle + driver factory
 ├── screens/           # mobile screen objects (BaseScreen, HomeScreen)
 ├── tests/             # mobile tests
 ├── conftest.py        # mobile fixtures: device guard, server, driver, screenshots
 ├── pytest.ini         # mobile pytest config (testpaths = tests)
-├── .env               # single source of config for BOTH layers (gitignored)
-└── patrika-web/       # the Playwright suite, self-contained with its own conftest/pytest.ini
+├── requirements.txt   # dependencies for ALL layers
+├── .env               # single source of config for ALL layers (gitignored)
+├── patrika-web/       # Playwright web suite — own conftest/pytest.ini, shared config/.env
+└── patrika-api/       # Playwright API suite  — own conftest/pytest.ini, shared config/.env
 ```
+
+Each nested layer keeps only its own `conftest.py`, `pytest.ini`, and test code;
+everything else (settings, dependencies, ignore rules) lives once at the root.
 
 ## Setup
 
@@ -51,6 +59,14 @@ Web — from `patrika-web/`:
 
 ```powershell
 cd patrika-web
+..\.venv\Scripts\python.exe -m pytest
+```
+
+API — from `patrika-api/` (GraphQL suite runs with no auth; the login/JWT tests
+skip until the auth endpoint is set in `.env`):
+
+```powershell
+cd patrika-api
 ..\.venv\Scripts\python.exe -m pytest
 ```
 
