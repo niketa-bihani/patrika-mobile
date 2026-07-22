@@ -72,12 +72,19 @@ def authenticated(api_settings: ApiSettings):
 
 
 @pytest.fixture
-def sample_article_id() -> str:
-    """A real article id for happy-path fetches; skip when none is provided."""
+def sample_article_id() -> int:
+    """
+    A real article id for happy-path fetches; skip when none is provided.
+
+    Returned as an int because the GraphQL `mobileStoryById_v1(id: Int)` argument
+    is an integer — passing the raw string would fail input validation.
+    """
     value = (os.getenv("API_SAMPLE_ARTICLE_ID") or "").strip()
     if not value:
         pytest.skip("Set API_SAMPLE_ARTICLE_ID to a real id to run this test")
-    return value
+    if not value.isdigit():
+        pytest.skip(f"API_SAMPLE_ARTICLE_ID must be an integer id, got {value!r}")
+    return int(value)
 
 
 # ---------------------------------------------------------------------- #

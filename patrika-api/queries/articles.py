@@ -1,35 +1,47 @@
 """
 Article GraphQL documents.
 
-⚠️  PLACEHOLDER — the operation name, the argument (`id` vs `slug`), and the
-selected fields below are a best guess at a typical shape. Replace them with the
-real query from the API's GraphQL schema (or an exported .graphql document /
-introspection) before the article tests can run live. The tests read
-`SINGLE_ARTICLE` and `ARTICLE_FIELDS` from here, so updating this one file wires
-them up — nothing in the test bodies hardcodes field names.
+The Patrika app fetches a single story through `mobileStoryById_v1(id: Int)`,
+which returns a `mobileAppStory_v1`. That is the resolver the mobile app itself
+uses, so it is the right target for the contract-vs-app checks. Verified against
+https://patrika-be-develop.go-vip.net/graphql on 2026-07-22.
+
+Behaviour worth knowing, all covered by the tests:
+* a valid id returns every selected field populated,
+* a non-existent id returns the object with `id`/`title`/`date` all null (the
+  return type is non-null but its fields are nullable — no error is raised), and
+* a non-integer id is rejected with a BAD_USER_INPUT GraphQL error.
 """
 
-# The fields the single-article query selects. Keep this list and the schema in
-# `schemas/article.py` in step: every field asserted there must be requested here.
+# Fields selected for a single story. Every field asserted in
+# `schemas/article.py` must be requested here. `date` is the published DateTime;
+# `title` is the headline the app renders.
 ARTICLE_FIELDS = """
     id
     title
     slug
-    publishedAt
-    author {
-        name
-    }
+    date
+    url
+    excerpt
+    reading_time
+    post_type
+    status
 """
 
-# Fetch one article by id. Adjust the argument name/type to match the schema
-# (commonly `id: ID!` or `slug: String!`).
+# The id argument is `Int` (nullable), not `ID!` — the variable type matches.
 SINGLE_ARTICLE = f"""
-query SingleArticle($id: ID!) {{
-    article(id: $id) {{
+query SingleArticle($id: Int) {{
+    mobileStoryById_v1(id: $id) {{
         {ARTICLE_FIELDS}
     }}
 }}
 """
 
-# A deliberately malformed variables set for negative testing: a non-existent id.
-NONEXISTENT_ARTICLE_ID = "0"
+# The key the story sits under in `data`.
+ARTICLE_DATA_KEY = "mobileStoryById_v1"
+
+# A large id no story uses — returns an all-null story (the "not found" shape).
+NONEXISTENT_ARTICLE_ID = 999999999
+
+# A non-integer id — rejected by input validation with a GraphQL error.
+INVALID_ARTICLE_ID = "not-a-number"
