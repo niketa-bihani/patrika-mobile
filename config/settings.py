@@ -203,6 +203,82 @@ class WebSettings:
 
 
 @dataclass(frozen=True)
+class ApiSettings:
+    """
+    Configuration for the API layer (Playwright APIRequestContext, async).
+
+    The Patrika API is GraphQL-first — single-article fetches go through
+    `graphql_url` — with a REST surface behind `base_url` and a REST login that
+    returns a JWT access token plus a refresh token. The request/response field
+    names are env-driven rather than hardcoded so the layer can be pointed at
+    the real endpoints without a code change once the contract is known.
+    """
+
+    base_url: str
+    graphql_url: str
+    login_url: str
+    refresh_url: str
+    username: str
+    password: str
+    # Request body keys sent to the login endpoint.
+    user_field: str
+    password_field: str
+    # Response keys the tokens are read back from.
+    token_field: str
+    refresh_field: str
+    # Refresh request body key that carries the refresh token.
+    refresh_request_field: str
+    auth_scheme: str
+    timeout: int
+    perf_budget_ms: int
+
+    @classmethod
+    def from_env(cls) -> "ApiSettings":
+        """
+        Build API settings from the environment.
+
+        Returns:
+            Populated ApiSettings instance
+        """
+        return cls(
+            base_url=_get("API_BASE_URL"),
+            graphql_url=_get("API_GRAPHQL_URL"),
+            login_url=_get("API_LOGIN_URL"),
+            refresh_url=_get("API_REFRESH_URL"),
+            username=_get("API_USERNAME"),
+            password=_get("API_PASSWORD"),
+            user_field=_get("API_USER_FIELD", "email"),
+            password_field=_get("API_PASSWORD_FIELD", "password"),
+            token_field=_get("API_TOKEN_FIELD", "accessToken"),
+            refresh_field=_get("API_REFRESH_FIELD", "refreshToken"),
+            refresh_request_field=_get("API_REFRESH_REQUEST_FIELD", "refreshToken"),
+            auth_scheme=_get("API_AUTH_SCHEME", "Bearer"),
+            timeout=_get_int("API_TIMEOUT", 30000),
+            perf_budget_ms=_get_int("API_PERF_BUDGET_MS", 2000),
+        )
+
+    @property
+    def is_configured(self) -> bool:
+        """
+        Whether enough is set for the API layer to run against a real server.
+
+        Returns:
+            True once a GraphQL endpoint (the primary surface) is configured
+        """
+        return bool(self.graphql_url)
+
+    @property
+    def has_credentials(self) -> bool:
+        """
+        Whether a login can be attempted.
+
+        Returns:
+            True when a login URL and both credentials are present
+        """
+        return bool(self.login_url and self.username and self.password)
+
+
+@dataclass(frozen=True)
 class AppiumSettings:
     """Appium server connection settings, shared by Android and iOS."""
 
