@@ -1,0 +1,8 @@
+TC_ID,Module,Test Case Title,Priority,Automatable,Test Type,API Type,Operation,Auth Required,Request Variables/Body,Expected Status,Expected Result,Actual Result,Status
+TC-API-01,Article,Fetch a single story returns populated fields,High,Yes,Positive,GraphQL,mobileStoryById_v1(id),No,"{""id"": 20544794}",200,Story has a non-empty title and date and matches the article schema,,
+TC-API-02,Article,Non-existent story id returns a null story,Medium,Yes,Negative,GraphQL,mobileStoryById_v1(id),No,"{""id"": 999999999}",200,Story object returned with id and title null and no server error,,
+TC-API-03,Article,Non-integer story id is rejected,Medium,Yes,Negative,GraphQL,mobileStoryById_v1(id),No,"{""id"": ""abc""}",200,GraphQL BAD_USER_INPUT error is returned,,
+TC-API-04,Article,Single-story fetch responds within budget,Low,Yes,Performance,GraphQL,mobileStoryById_v1(id),No,"{""id"": 20544794}",200,Response returns under 2000 ms,,
+TC-API-05,Auth,Login returns a JWT and refresh token,High,Yes,Positive,REST,POST /login,No,"{""email"": ""<your-user>"", ""password"": ""<your-pw>""}",200,Response body carries accessToken and refreshToken,,
+TC-API-06,Auth,Invalid credentials are rejected,High,Yes,Negative,REST,POST /login,No,"{""email"": ""<your-user>"", ""password"": ""wrong-pw""}",4xx,Login is rejected with a 4xx error,,
+TC-API-07,Search,Search returns matching stories,Medium,Yes,Positive,GraphQL,search(q),No,"{""q"": ""मोदी"", ""per_page"": 5}",200,Returns a non-empty list of stories with ids and titles,,

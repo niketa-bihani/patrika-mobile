@@ -1,0 +1,7 @@
+TC_ID,Module,Test Case Title,Priority,Automatable,Test Type,Platform,Screen,Preconditions,Test Steps,Test Data,Expected Result,Actual Result,Status
+TC-MOB-01,Home,App launches to the home feed,High,Yes,Positive,Android,Home,App installed and device connected,"1. Launch the app; 2. Wait for the feed to load",,Patrika app is in the foreground showing the news feed,,
+TC-MOB-02,Home,Story cards render with headlines,High,Yes,Positive,Android,Home,App on the home feed,"1. Read the story cards in the feed",,At least one card renders with a non-empty headline,,
+TC-MOB-03,Home,Scrolling loads more stories,Medium,Yes,Positive,Android,Home,App on the home feed,"1. Note the visible headlines; 2. Scroll down three times; 3. Note the headlines again",,New headlines appear that were not visible before,,
+TC-MOB-04,Article,Open a story then return to the feed,Medium,Yes,Positive,Android,Home,App on the home feed,"1. Tap the first story card; 2. Press back",Card index: 0,Article opens then back returns to the home feed,,
+TC-MOB-05,Search,Search opens from the header,Low,Yes,Positive,Android,Home,App on the home feed,"1. Tap the search icon in the header",,The search screen or input is shown,,
+TC-MOB-06,Home,App recovers after relaunch,Medium,Yes,Negative,Android,Home,App on the home feed,"1. Terminate the app; 2. Relaunch it; 3. Wait for the feed",,Feed reloads and the app is in the foreground with no crash,,
