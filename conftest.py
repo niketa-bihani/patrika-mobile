@@ -24,8 +24,10 @@ if str(PROJECT_ROOT) not in sys.path:
 from config.settings import (  # noqa: E402
     ANDROID,
     AndroidSettings,
+    effective_app_package,
     ensure_android_env,
     get_platform,
+    resolve_app_path,
 )
 from core.driver_factory import (  # noqa: E402
     AppiumServer,
@@ -89,12 +91,14 @@ def device_ready() -> str:
             "debugging enabled, or start an emulator, then re-run."
         )
 
-    package = AndroidSettings.from_env().app_package
-    if package and not AndroidSettings.from_env().app_path:
-        if not is_android_app_installed(package):
+    # An APK (explicit or newest in the build dir) is installed by Appium, so the
+    # installed-check only applies when running against a pre-installed package.
+    if not resolve_app_path():
+        package = AndroidSettings.from_env().app_package
+        if package and not is_android_app_installed(package):
             pytest.skip(
                 f"App package {package!r} is not installed on {devices[0]}. "
-                "Install it from the Play Store, or point ANDROID_APP_PATH at an APK."
+                "Install it, drop an APK in the build dir, or set ANDROID_APP_PATH."
             )
     return devices[0]
 
@@ -161,7 +165,7 @@ def reset_app(driver):
     Returns:
         A zero-argument function that terminates and re-activates the app
     """
-    package = AndroidSettings.from_env().app_package
+    package = effective_app_package()
 
     def _reset() -> None:
         driver.terminate_app(package)

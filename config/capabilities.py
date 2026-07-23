@@ -11,7 +11,15 @@ from typing import Any, Dict, Optional
 from appium.options.android import UiAutomator2Options
 from appium.options.ios import XCUITestOptions
 
-from config.settings import ANDROID, IOS, AndroidSettings, IOSSettings, get_platform
+from config.settings import (
+    ANDROID,
+    IOS,
+    AndroidSettings,
+    IOSSettings,
+    apk_badging,
+    get_platform,
+    resolve_app_path,
+)
 
 
 def build_android_options(overrides: Optional[Dict[str, Any]] = None) -> UiAutomator2Options:
@@ -48,9 +56,22 @@ def build_android_options(overrides: Optional[Dict[str, Any]] = None) -> UiAutom
     if cfg.avd:
         options.avd = cfg.avd
 
-    if cfg.app_path:
-        # An explicit build takes precedence over the installed Play Store app.
-        options.app = cfg.app_path
+    # An APK (explicit path or newest in the build dir) takes precedence over
+    # the installed Play Store app. Its package/activity are read from the
+    # manifest so foreground checks and launch work whatever the build's id is.
+    apk = resolve_app_path()
+    if apk:
+        options.app = apk
+        badging = apk_badging(apk)
+        package = badging.get("package") or cfg.app_package
+        activity = badging.get("activity") or cfg.app_activity
+        if package:
+            options.app_package = package
+        if activity:
+            options.app_activity = activity
+            options.set_capability("appWaitActivity", activity)
+        else:
+            options.set_capability("appWaitActivity", "*")
     elif cfg.app_package:
         options.app_package = cfg.app_package
         if cfg.app_activity:

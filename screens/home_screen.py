@@ -25,11 +25,8 @@ from typing import List
 from appium.webdriver.common.appiumby import AppiumBy
 from appium.webdriver.webdriver import WebDriver
 
-from config.settings import AndroidSettings
+from config.settings import effective_app_package
 from screens.base_screen import BaseScreen, platform_locator
-
-
-PACKAGE = AndroidSettings.from_env().app_package
 
 # A story card is a clickable node carrying a content-desc, sitting inside the
 # feed. The `not(ancestor::...)` clause keeps the match to the outermost such
@@ -182,9 +179,9 @@ class HomeScreen(BaseScreen):
         Verify the Patrika app (not a browser or launcher) is in the foreground.
 
         Returns:
-            True when the foreground package matches the configured app package
+            True when the foreground package matches the app under test
         """
-        return self.get_current_package() == PACKAGE
+        return self.get_current_package() == effective_app_package()
 
     # ------------------------------------------------------------------ #
     # Feed content

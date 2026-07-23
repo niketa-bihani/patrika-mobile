@@ -31,6 +31,12 @@ node_modules/
 dist/
 build/
 
+# Mobile app builds fetched from Diawi (never commit binaries; keep the folder)
+builds/*
+!builds/README.md
+*.apk
+*.ipa
+
 # Local tool state
 .claude/settings.local.json
 

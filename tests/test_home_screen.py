@@ -14,7 +14,7 @@ that renamed or dropped one should fail here rather than pass a shape-only check
 
 import pytest
 
-from config.settings import AndroidSettings
+from config.settings import effective_app_package
 
 # The section tabs above the feed, and the labelled bottom nav destinations.
 # The section tabs are a horizontal pager, so only the first few are on screen
@@ -34,7 +34,7 @@ class TestHomeScreen:
         """
         Verify the app reaches the foreground after launch.
         """
-        expected = AndroidSettings.from_env().app_package
+        expected = effective_app_package()
         actual = home_screen.get_current_package()
         assert actual == expected, f"Expected {expected!r} in the foreground, got {actual!r}"
 

@@ -10,9 +10,11 @@ configured the same way regardless of which layer it drives.
 """
 
 import os
+import re
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Dict, Optional
 
 from dotenv import load_dotenv
 
@@ -171,6 +173,90 @@ def adb_path() -> Optional[str]:
     return str(candidate) if candidate.is_file() else None
 
 
+def aapt_path() -> Optional[str]:
+    """Path to `aapt` from the newest SDK build-tools, or None."""
+    sdk = _find_android_sdk()
+    if not sdk:
+        return None
+    build_tools = Path(sdk) / "build-tools"
+    if not build_tools.is_dir():
+        return None
+    exe = "aapt.exe" if os.name == "nt" else "aapt"
+    for version_dir in sorted((d for d in build_tools.iterdir() if d.is_dir()), reverse=True):
+        candidate = version_dir / exe
+        if candidate.is_file():
+            return str(candidate)
+    return None
+
+
+def newest_apk(build_dir: str) -> Optional[str]:
+    """Newest .apk in build_dir (relative to the project root), or None."""
+    root = Path(build_dir)
+    if not root.is_absolute():
+        root = PROJECT_ROOT / root
+    if not root.is_dir():
+        return None
+    apks = sorted(root.glob("*.apk"), key=lambda p: p.stat().st_mtime, reverse=True)
+    return str(apks[0]) if apks else None
+
+
+def resolve_app_path() -> str:
+    """The APK to test: explicit ANDROID_APP_PATH, else the newest in the build dir."""
+    cfg = AndroidSettings.from_env()
+    if cfg.app_path:
+        return cfg.app_path
+    return newest_apk(cfg.build_dir) or ""
+
+
+_BADGING_CACHE: Dict[str, Dict[str, str]] = {}
+
+
+def apk_badging(apk_path: str) -> Dict[str, str]:
+    """Read {'package', 'activity'} from an APK via aapt; empty dict on failure."""
+    if not apk_path:
+        return {}
+    if apk_path in _BADGING_CACHE:
+        return _BADGING_CACHE[apk_path]
+    aapt = aapt_path()
+    result: Dict[str, str] = {}
+    if aapt and Path(apk_path).is_file():
+        try:
+            out = subprocess.run(
+                [aapt, "dump", "badging", apk_path],
+                capture_output=True, text=True, timeout=60, check=False,
+            ).stdout
+            pkg = re.search(r"package: name='([^']+)'", out)
+            act = re.search(r"launchable-activity: name='([^']+)'", out)
+            if pkg:
+                result["package"] = pkg.group(1)
+            if act:
+                result["activity"] = act.group(1)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    _BADGING_CACHE[apk_path] = result
+    return result
+
+
+def effective_app_package() -> str:
+    """The package under test: the APK's own when testing an APK, else the env value."""
+    apk = resolve_app_path()
+    if apk:
+        pkg = apk_badging(apk).get("package")
+        if pkg:
+            return pkg
+    return AndroidSettings.from_env().app_package
+
+
+def effective_app_activity() -> str:
+    """The launch activity: from the APK when testing one, else the env value."""
+    apk = resolve_app_path()
+    if apk:
+        act = apk_badging(apk).get("activity")
+        if act:
+            return act
+    return AndroidSettings.from_env().app_activity
+
+
 # ---------------------------------------------------------------------- #
 # Settings objects
 # ---------------------------------------------------------------------- #
@@ -326,6 +412,7 @@ class AndroidSettings:
     app_package: str
     app_activity: str
     app_path: str
+    build_dir: str
     no_reset: bool
     full_reset: bool
     auto_grant_permissions: bool
@@ -348,6 +435,8 @@ class AndroidSettings:
             app_package=_get("ANDROID_APP_PACKAGE", "com.vserv.rajasthanpatrika"),
             app_activity=_get("ANDROID_APP_ACTIVITY"),
             app_path=_get("ANDROID_APP_PATH"),
+            # Folder scanned for the newest .apk when ANDROID_APP_PATH is blank.
+            build_dir=_get("ANDROID_BUILD_DIR", "builds"),
             # The app is installed from the Play Store, so preserve its state by
             # default rather than wiping it on every session.
             no_reset=_get_bool("ANDROID_NO_RESET", True),
