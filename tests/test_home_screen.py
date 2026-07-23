@@ -17,8 +17,10 @@ import pytest
 from config.settings import AndroidSettings
 
 # The section tabs above the feed, and the labelled bottom nav destinations.
+# The section tabs are a horizontal pager, so only the first few are on screen
+# at once. This is the set of known tabs, not an exact on-screen expectation.
+KNOWN_SECTION_TABS = ["ताजा खबरें", "आपके लिए", "मेरा शहर"]
 # The centre shorts button carries no label and so is not listed.
-SECTION_TABS = ["ताजा खबरें", "आपके लिए", "मेरा शहर"]
 BOTTOM_NAV = ["होम", "वीडियो", "ई-पेपर", "प्रोफाइल"]
 
 
@@ -63,9 +65,14 @@ class TestHomeScreen:
     @pytest.mark.smoke
     def test_section_tabs_are_present(self, home_screen):
         """
-        Verify the three feed section tabs render above the feed.
+        Verify the section tabs render, tolerant of the horizontal pager: the
+        default tab leads and every visible tab is a known one.
         """
-        assert home_screen.get_section_tabs() == SECTION_TABS
+        tabs = home_screen.get_section_tabs()
+        assert tabs, "No section tabs rendered"
+        assert tabs[0] == "ताजा खबरें", f"Default section tab should be first; got {tabs}"
+        unexpected = set(tabs) - set(KNOWN_SECTION_TABS)
+        assert not unexpected, f"Unexpected section tab(s): {unexpected}"
 
     @pytest.mark.smoke
     def test_bottom_nav_destinations_are_present(self, home_screen):
@@ -86,7 +93,7 @@ class TestHomeScreen:
         finally:
             # The driver is session-scoped, so leaving another tab selected
             # would silently change what every later test is looking at.
-            home_screen.open_section(SECTION_TABS[0])
+            home_screen.open_section(KNOWN_SECTION_TABS[0])
 
     @pytest.mark.regression
     def test_scrolling_loads_more_stories(self, home_screen):

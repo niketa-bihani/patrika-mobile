@@ -62,13 +62,14 @@ class HomeScreen(BaseScreen):
         ios=(AppiumBy.XPATH, "//XCUIElementTypeCell"),
     )
 
-    # ---- Section tabs: ताजा खबरें / आपके लिए / मेरा शहर ----
-    # Labelled, clickable, above the feed. Excluding ScrollView descendants drops
-    # the story cards; excluding the bottom bar's children drops the nav items,
-    # which are otherwise shaped identically.
+    # ---- Section tabs: ताजा खबरें / आपके लिए / मेरा शहर ... ----
+    # A horizontal pager above the feed. Matched by content-desc, not a TextView
+    # child (only the active tab renders one). Excludes the feed ScrollView (story
+    # cards), the bottom nav, and the header icons (empty content-desc).
     SECTION_TABS = platform_locator(
         android=(AppiumBy.XPATH,
-                 "//android.view.ViewGroup[@clickable='true' and android.widget.TextView"
+                 "//android.view.ViewGroup[@clickable='true'"
+                 " and string-length(@content-desc)>0"
                  " and not(ancestor::android.widget.ScrollView)"
                  " and not(parent::android.view.ViewGroup"
                  "[android.view.ViewGroup[@content-desc='होम']])]"),

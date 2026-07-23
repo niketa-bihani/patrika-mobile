@@ -19,10 +19,10 @@ def build_android_options(overrides: Optional[Dict[str, Any]] = None) -> UiAutom
     Build Android (uiautomator2) capabilities.
 
     The Patrika app is installed from the Play Store, so the session targets it
-    by package rather than by APK. When ANDROID_APP_ACTIVITY is left blank the
-    uiautomator2 driver resolves the launcher activity itself, and
-    `appWaitActivity='*'` stops the session failing on splash/interstitial
-    screens that differ from the launcher activity.
+    by package rather than by APK. Set ANDROID_APP_ACTIVITY to the app's launch
+    activity so the session waits for *that* activity to come foreground; left
+    blank, the driver resolves the launcher activity itself and falls back to
+    waiting for any activity.
 
     Args:
         overrides: Extra capabilities merged in last (wins over env settings)
@@ -55,7 +55,11 @@ def build_android_options(overrides: Optional[Dict[str, Any]] = None) -> UiAutom
         options.app_package = cfg.app_package
         if cfg.app_activity:
             options.app_activity = cfg.app_activity
-        options.set_capability("appWaitActivity", "*")
+            # Wait for the app's own activity, not '*' — '*' matches the
+            # launcher and can return before the app is foreground.
+            options.set_capability("appWaitActivity", cfg.app_activity)
+        else:
+            options.set_capability("appWaitActivity", "*")
 
     # Ride out slow cold starts on low-end devices and emulators.
     options.set_capability("appWaitDuration", 60000)
