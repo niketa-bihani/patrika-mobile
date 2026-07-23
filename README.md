@@ -75,6 +75,34 @@ phone is a missing prerequisite, not a product defect. The Appium server is
 started automatically unless one is already listening on the configured port
 (`APPIUM_AUTO_START=false` to always use your own).
 
+### All three at once
+
+`run_all.py` runs each layer in its own directory (so every per-layer report is
+produced exactly as above) and writes a combined dashboard:
+
+```powershell
+.venv\Scripts\python.exe run_all.py                  # all three layers
+.venv\Scripts\python.exe run_all.py --only api web   # a subset
+.venv\Scripts\python.exe run_all.py --open           # open the dashboard when done
+```
+
+It leaves `reports/index.html` — one page with a pass/fail/skip tally per layer,
+each card linking to that layer's own report. Exit code is non-zero if any layer
+had failures, so CI can gate on it.
+
+## Reports
+
+Each layer writes its own **self-contained** `pytest-html` report (single file,
+no external assets) under a `reports/` folder next to where it runs — all
+gitignored:
+
+| Layer | Report |
+| --- | --- |
+| Mobile | `reports/mobile-report.html` (+ `screenshots/`, `page-source/`, `appium-server.log` on failure) |
+| Web | `patrika-web/reports/pytest-report.html` |
+| API | `patrika-api/reports/api-report.html` |
+| Combined | `reports/index.html` — from `run_all.py` |
+
 ## Locators
 
 The Android app is a **React Native** surface. It emits exactly two
