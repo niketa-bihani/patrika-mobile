@@ -55,6 +55,20 @@ Mobile — from the repo root, with a device attached (`adb devices`):
 .venv\Scripts\python.exe -m pytest -m "not slow"
 ```
 
+**On cloud devices (BrowserStack App Automate)** — no local device needed. Set
+`BROWSERSTACK_USERNAME`/`BROWSERSTACK_ACCESS_KEY` in `.env`, upload the build,
+then run with the cloud provider:
+
+```powershell
+.venv\Scripts\python.exe scripts\upload_browserstack.py    # -> prints bs://<hash>
+# put that in .env as BROWSERSTACK_APP, pick BROWSERSTACK_DEVICE/OS_VERSION, then:
+$env:MOBILE_PROVIDER="browserstack"; .venv\Scripts\python.exe -m pytest
+```
+
+The framework connects straight to BrowserStack's hub (no local Appium server),
+runs the same tests, and the session appears in your App Automate dashboard.
+`MOBILE_PROVIDER=local` (default) keeps everything on a connected device.
+
 Web — from `patrika-web/`:
 
 ```powershell

@@ -15,6 +15,7 @@ from config.settings import (
     ANDROID,
     IOS,
     AndroidSettings,
+    BrowserStackSettings,
     IOSSettings,
     apk_badging,
     get_platform,
@@ -86,6 +87,42 @@ def build_android_options(overrides: Optional[Dict[str, Any]] = None) -> UiAutom
     options.set_capability("appWaitDuration", 60000)
     options.set_capability("uiautomator2ServerLaunchTimeout", 90000)
     options.set_capability("adbExecTimeout", 60000)
+
+    for key, value in (overrides or {}).items():
+        options.set_capability(key, value)
+    return options
+
+
+def build_browserstack_options(overrides: Optional[Dict[str, Any]] = None) -> UiAutomator2Options:
+    """
+    Build capabilities for a BrowserStack App Automate (cloud) Android session.
+
+    The app is the uploaded bs://<hash> URL; credentials, device, and run
+    metadata go in the `bstack:options` capability.
+
+    Args:
+        overrides: Extra capabilities merged in last
+
+    Returns:
+        Configured UiAutomator2Options for the BrowserStack hub
+    """
+    cfg = BrowserStackSettings.from_env()
+    options = UiAutomator2Options()
+
+    options.platform_name = "Android"
+    options.automation_name = "UiAutomator2"
+    options.device_name = cfg.device
+    options.platform_version = cfg.os_version
+    if cfg.app:
+        options.app = cfg.app  # bs://<hash>
+
+    options.set_capability("bstack:options", {
+        "userName": cfg.username,
+        "accessKey": cfg.access_key,
+        "projectName": cfg.project,
+        "buildName": cfg.build,
+        "sessionName": "Patrika mobile",
+    })
 
     for key, value in (overrides or {}).items():
         options.set_capability(key, value)

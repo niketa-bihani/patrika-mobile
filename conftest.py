@@ -12,6 +12,7 @@ share a session.
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -23,9 +24,12 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from config.settings import (  # noqa: E402
     ANDROID,
+    BROWSERSTACK,
     AndroidSettings,
+    BrowserStackSettings,
     effective_app_package,
     ensure_android_env,
+    get_mobile_provider,
     get_platform,
     resolve_app_path,
 )
@@ -85,6 +89,15 @@ def device_ready() -> str:
     if get_platform() != ANDROID:
         return ""
 
+    # Cloud run: no local device needed — just credentials and an uploaded app.
+    if get_mobile_provider() == BROWSERSTACK:
+        bs = BrowserStackSettings.from_env()
+        if not bs.is_configured:
+            pytest.skip("BrowserStack not configured — set BROWSERSTACK_USERNAME/ACCESS_KEY")
+        if not bs.app:
+            pytest.skip("No app uploaded — run scripts/upload_browserstack.py and set BROWSERSTACK_APP")
+        return "browserstack"
+
     devices = list_android_devices()
     if not devices:
         pytest.skip(
@@ -109,9 +122,15 @@ def appium_server(device_ready):
     """
     Start (or reuse) the Appium server for the duration of the test session.
 
+    On BrowserStack the hub is remote, so no local server is started.
+
     Yields:
-        The running AppiumServer manager
+        The running AppiumServer manager (or a stub carrying the hub URL)
     """
+    if get_mobile_provider() == BROWSERSTACK:
+        yield SimpleNamespace(url=BrowserStackSettings.HUB_URL)
+        return
+
     server = AppiumServer()
     server.start()
     yield server

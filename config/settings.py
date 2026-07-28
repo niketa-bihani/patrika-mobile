@@ -29,6 +29,16 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ANDROID = "android"
 IOS = "ios"
 
+# Where the mobile session runs.
+LOCAL = "local"
+BROWSERSTACK = "browserstack"
+
+
+def get_mobile_provider() -> str:
+    """Return the mobile execution target: 'local' (default) or 'browserstack'."""
+    provider = _get("MOBILE_PROVIDER", LOCAL).lower()
+    return provider if provider in (LOCAL, BROWSERSTACK) else LOCAL
+
 
 # ---------------------------------------------------------------------- #
 # Env readers
@@ -390,6 +400,44 @@ class VisualSettings:
             baseline_dir=_get("VISUAL_BASELINE_DIR", "visual/baseline"),
             output_dir=_get("VISUAL_OUTPUT_DIR", "reports/visual"),
         )
+
+
+@dataclass(frozen=True)
+class BrowserStackSettings:
+    """
+    BrowserStack App Automate settings for running the mobile suite on cloud
+    devices instead of a local one. The app is uploaded once (see
+    scripts/upload_browserstack.py) and referenced by its bs://<hash> URL.
+    """
+
+    username: str
+    access_key: str
+    app: str          # bs://<hash> (uploaded build) — the app under test
+    device: str       # e.g. "Google Pixel 7"
+    os_version: str   # e.g. "13.0"
+    project: str
+    build: str
+
+    HUB_URL = "https://hub-cloud.browserstack.com/wd/hub"
+    UPLOAD_URL = "https://api-cloud.browserstack.com/app-automate/upload"
+
+    @classmethod
+    def from_env(cls) -> "BrowserStackSettings":
+        """Build BrowserStack settings from the environment."""
+        return cls(
+            username=_get("BROWSERSTACK_USERNAME"),
+            access_key=_get("BROWSERSTACK_ACCESS_KEY"),
+            app=_get("BROWSERSTACK_APP"),
+            device=_get("BROWSERSTACK_DEVICE", "Google Pixel 7"),
+            os_version=_get("BROWSERSTACK_OS_VERSION", "13.0"),
+            project=_get("BROWSERSTACK_PROJECT", "Patrika Mobile"),
+            build=_get("BROWSERSTACK_BUILD", "patrika-2.0"),
+        )
+
+    @property
+    def is_configured(self) -> bool:
+        """Whether credentials are present."""
+        return bool(self.username and self.access_key)
 
 
 @dataclass(frozen=True)

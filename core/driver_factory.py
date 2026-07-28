@@ -18,13 +18,16 @@ from typing import Any, Dict, List, Optional
 from appium import webdriver
 from appium.webdriver.webdriver import WebDriver
 
-from config.capabilities import build_options
+from config.capabilities import build_browserstack_options, build_options
 from config.settings import (
     ANDROID,
+    BROWSERSTACK,
     IOS,
     AppiumSettings,
+    BrowserStackSettings,
     adb_path,
     ensure_android_env,
+    get_mobile_provider,
     get_platform,
 )
 
@@ -229,15 +232,19 @@ def create_mobile_driver(
     Returns:
         A connected Appium WebDriver
     """
-    target = (platform or get_platform()).lower()
-    if target == ANDROID:
-        ensure_android_env()
-
-    options = build_options(target, overrides)
-    url = server_url or AppiumSettings.from_env().url
+    if get_mobile_provider() == BROWSERSTACK:
+        # Cloud run: connect straight to the BrowserStack hub, no local server.
+        options = build_browserstack_options(overrides)
+        url = BrowserStackSettings.HUB_URL
+    else:
+        target = (platform or get_platform()).lower()
+        if target == ANDROID:
+            ensure_android_env()
+        options = build_options(target, overrides)
+        url = server_url or AppiumSettings.from_env().url
 
     driver = webdriver.Remote(command_executor=url, options=options)
-    driver.implicitly_wait(0)  # Explicit waits only — see pages/mobile/base_screen.py
+    driver.implicitly_wait(0)  # Explicit waits only — see screens/base_screen.py
     return driver
 
 
