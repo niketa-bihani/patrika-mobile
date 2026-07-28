@@ -82,6 +82,14 @@ def _get_int(name: str, default: int = 0) -> int:
         return default
 
 
+def _get_float(name: str, default: float = 0.0) -> float:
+    """Read a float environment variable, falling back on unparseable values."""
+    try:
+        return float(_get(name, str(default)))
+    except ValueError:
+        return default
+
+
 def get_platform() -> str:
     """
     Return the mobile platform under test.
@@ -362,6 +370,26 @@ class ApiSettings:
             True when a login URL and both credentials are present
         """
         return bool(self.login_url and self.username and self.password)
+
+
+@dataclass(frozen=True)
+class VisualSettings:
+    """Screenshot-conformance settings for the mobile UI vs the prototype baseline."""
+
+    mode: str          # 'baseline' (capture) or 'compare' (diff)
+    threshold: float   # max mismatch ratio for a pass, e.g. 0.02 = 2%
+    baseline_dir: str
+    output_dir: str
+
+    @classmethod
+    def from_env(cls) -> "VisualSettings":
+        """Build visual settings from the environment."""
+        return cls(
+            mode=_get("VISUAL_MODE", "compare").lower(),
+            threshold=_get_float("VISUAL_THRESHOLD", 0.02),
+            baseline_dir=_get("VISUAL_BASELINE_DIR", "visual/baseline"),
+            output_dir=_get("VISUAL_OUTPUT_DIR", "reports/visual"),
+        )
 
 
 @dataclass(frozen=True)

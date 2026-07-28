@@ -13,3 +13,6 @@ selenium>=4.26
 
 # Web layer — Playwright (drives the nested web/ suite)
 playwright>=1.48.0
+
+# Visual conformance — screenshot diffing (mobile UI vs prototype baseline)
+Pillow>=10

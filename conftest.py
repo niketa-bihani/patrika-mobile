@@ -50,6 +50,7 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "ios: mark test as iOS-only")
     config.addinivalue_line("markers", "home: mark test as home-screen-related")
     config.addinivalue_line("markers", "discovery: locator discovery helper")
+    config.addinivalue_line("markers", "visual: screenshot conformance vs prototype")
 
     ensure_android_env()
     os.makedirs("reports", exist_ok=True)
@@ -155,6 +156,23 @@ def home_screen(driver) -> HomeScreen:
     screen.dismiss_interstitials()
     screen.wait_until_loaded()
     return screen
+
+
+@pytest.fixture
+def visual(driver):
+    """
+    Provide a VisualComparer for screenshot-conformance checks.
+
+    Baseline vs compare mode comes from VISUAL_MODE in .env.
+
+    Returns:
+        A VisualComparer bound to the session driver
+    """
+    from config.settings import VisualSettings  # noqa: E402
+    from visual import VisualComparer  # noqa: E402
+
+    cfg = VisualSettings.from_env()
+    return VisualComparer(driver, cfg.mode, cfg.baseline_dir, cfg.output_dir, cfg.threshold)
 
 
 @pytest.fixture
