@@ -420,6 +420,7 @@ class BrowserStackSettings:
 
     HUB_URL = "https://hub-cloud.browserstack.com/wd/hub"
     UPLOAD_URL = "https://api-cloud.browserstack.com/app-automate/upload"
+    DEVICES_URL = "https://api-cloud.browserstack.com/app-automate/devices.json"
 
     @classmethod
     def from_env(cls) -> "BrowserStackSettings":

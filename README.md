@@ -20,6 +20,7 @@ patrika-mobile/
 ├── core/              # Appium server lifecycle + driver factory
 ├── screens/           # mobile screen objects (BaseScreen, HomeScreen)
 ├── tests/             # mobile tests
+├── visual/            # screenshot conformance — real build vs prototype baseline
 ├── conftest.py        # mobile fixtures: device guard, server, driver, screenshots
 ├── pytest.ini         # mobile pytest config (testpaths = tests)
 ├── requirements.txt   # dependencies for ALL layers
@@ -69,6 +70,24 @@ The framework connects straight to BrowserStack's hub (no local Appium server),
 runs the same tests, and the session appears in your App Automate dashboard.
 `MOBILE_PROVIDER=local` (default) keeps everything on a connected device.
 
+`BROWSERSTACK_DEVICE` and `BROWSERSTACK_OS_VERSION` together select the cloud
+device, and the name must match BrowserStack's catalogue **exactly** — an
+unknown name fails at session creation, not at collection. List what the account
+offers, then override either one per run without editing `.env` (a shell
+variable beats the file):
+
+```powershell
+.venv\Scripts\python.exe scripts\browserstack_devices.py --platform android
+.venv\Scripts\python.exe scripts\browserstack_devices.py --search pixel
+
+$env:BROWSERSTACK_DEVICE="Samsung Galaxy S25"; $env:BROWSERSTACK_OS_VERSION="15.0"
+.venv\Scripts\python.exe -m pytest -m smoke
+```
+
+Cloud runs are Android-only today: the capability builder is `UiAutomator2Options`
+with `platformName=Android`, so an iOS cloud session needs an XCUITest variant of
+`build_browserstack_options` and an uploaded `.ipa`.
+
 Web — from `patrika-web/`:
 
 ```powershell
@@ -104,6 +123,37 @@ It leaves `reports/index.html` — one page with a pass/fail/skip tally per laye
 each card linking to that layer's own report. Exit code is non-zero if any layer
 had failures, so CI can gate on it.
 
+## Visual conformance
+
+The app-2.0 prototype is the UI/UX reference, so the real build is checked
+against it visually as well as functionally. `visual/` screenshots a screen and
+diffs it against a committed baseline PNG: a per-pixel tolerance absorbs
+anti-aliasing and compression noise, masked regions are ignored, and the check
+passes if the mismatch stays under `VISUAL_THRESHOLD` (2% by default). A failing
+check writes a diff image with the changed pixels in red.
+
+Capture the baselines from the prototype once, then diff any later build:
+
+```powershell
+$env:VISUAL_MODE="baseline"   # against the prototype -> visual/baseline/<screen>.png
+.venv\Scripts\python.exe -m pytest -m visual
+
+$env:VISUAL_MODE="compare"    # against the real build -> reports/visual/<screen>.diff.png
+.venv\Scripts\python.exe -m pytest -m visual
+```
+
+With no baseline captured yet the checks skip rather than fail. Two things to
+know before trusting a result:
+
+- **The news feed changes on every load.** Mask its region in `check()` (or
+  compare only the header/nav chrome), otherwise the diff fails on new
+  content instead of on a real regression.
+- **Baselines are resolution-specific** — capture and compare on the same
+  device or emulator.
+
+`visual/README.md` has the diff engine's details and how to write a per-screen
+check.
+
 ## Reports
 
 Each layer writes its own **self-contained** `pytest-html` report (single file,
@@ -116,6 +166,7 @@ gitignored:
 | Web | `patrika-web/reports/pytest-report.html` |
 | API | `patrika-api/reports/api-report.html` |
 | Combined | `reports/index.html` — from `run_all.py` |
+| Visual | `reports/visual/<screen>.png` + `<screen>.diff.png` (compare mode) |
 
 ## Locators
 
