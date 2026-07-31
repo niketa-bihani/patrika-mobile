@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<!--
+  Source for Patrika-Automation-Handover.pdf. Edit here, then re-render:
+    python -c "from playwright.sync_api import sync_playwright as s; p=s().start(); b=p.chromium.launch(); g=b.new_page(); g.goto('file:///<abs-path>/docs/handover-source.html', wait_until='networkidle'); g.pdf(path='docs/Patrika-Automation-Handover.pdf', format='A4', print_background=True, margin={'top':'0','bottom':'0','left':'0','right':'0'}); b.close()"
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  @page { size: A4; margin: 15mm 14mm 16mm 14mm; }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { font-family: "Segoe UI", "Noto Sans", Arial, sans-serif; font-size: 10.2px; line-height: 1.5; color: #1f2430; margin: 0; }
+  .cover { border-left: 6px solid #c8102e; padding: 6px 0 14px 16px; margin-bottom: 20px; }
+  .cover h1 { font-size: 25px; margin: 0 0 4px; color: #111; letter-spacing: -0.3px; }
+  .cover .sub { font-size: 12px; color: #5a6474; margin: 0; }
+  .cover .meta { font-size: 9.3px; color: #8a94a6; margin-top: 8px; }
+  h2 { font-size: 13px; color: #c8102e; margin: 18px 0 6px; padding-bottom: 4px; border-bottom: 1.5px solid #eceff3; letter-spacing: -0.2px; }
+  h2:first-of-type { margin-top: 0; }
+  h3 { font-size: 10.6px; margin: 11px 0 3px; color: #2b3242; }
+  p { margin: 5px 0; }
+  ul { margin: 5px 0; padding-left: 16px; }
+  li { margin: 2.5px 0; }
+  strong { color: #10151f; }
+  code { font-family: "Cascadia Code", "Consolas", monospace; font-size: 8.8px; background: #f4f6f9; padding: 1px 4px; border-radius: 3px; color: #b0143a; }
+  pre { background: #f7f9fb; border: 1px solid #e6eaf0; border-radius: 6px; padding: 8px 10px; font-family: "Cascadia Code", "Consolas", monospace; font-size: 8.4px; line-height: 1.45; color: #2b3242; overflow-x: auto; white-space: pre; margin: 6px 0; }
+  table { border-collapse: collapse; width: 100%; margin: 7px 0; font-size: 9.2px; }
+  th, td { border: 1px solid #e2e7ee; padding: 5px 7px; text-align: left; vertical-align: top; }
+  th { background: #f2f4f8; color: #2b3242; font-weight: 600; }
+  tr:nth-child(even) td { background: #fafbfd; }
+  .callout { background: #fff6f2; border: 1px solid #f6d3c6; border-left: 4px solid #e8623c; border-radius: 5px; padding: 8px 11px; margin: 8px 0; }
+  .callout .t { font-weight: 700; color: #b23a12; font-size: 9.6px; }
+  .ok { color: #1a7f37; font-weight: 700; }
+  .warn { color: #9a6700; font-weight: 700; }
+  .avoid-break { break-inside: avoid; }
+  .pagebreak { break-before: page; }
+  .foot { margin-top: 18px; padding-top: 8px; border-top: 1px solid #eceff3; font-size: 8.4px; color: #97a1b2; }
+  .two { display: flex; gap: 14px; }
+  .two > div { flex: 1; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+  <h1>Patrika Automation Framework</h1>
+  <p class="sub">Handover Brief — Mobile (Appium) · Web (Playwright) · API (GraphQL/REST)</p>
+  <p class="meta">Updated 31 Jul 2026 &nbsp;·&nbsp; Three unified layers, one configuration &nbsp;·&nbsp; API live, mobile green on device and on BrowserStack, visual conformance against the prototype</p>
+</div>
+
+<h2>1. What this is</h2>
+<p>One repository with <strong>three automation layers</strong> that share a single <code>.env</code> and a single <code>config/</code> package, and a deliberately parallel design so a test reads the same whichever surface it drives. Each layer runs as its own pytest session (own <code>conftest.py</code> + <code>pytest.ini</code>); they meet only at the shared configuration.</p>
+<table class="avoid-break">
+  <tr><th>Layer</th><th>Tool</th><th>Style</th><th>Target</th><th>Lives in</th><th>Status</th></tr>
+  <tr><td>Mobile</td><td>Appium + uiautomator2</td><td>sync</td><td>Patrika Hindi News app (Android; iOS scaffolded)</td><td>repo root</td><td class="ok">11 green on device</td></tr>
+  <tr><td>Web</td><td>Playwright</td><td>async</td><td>www.patrika.com</td><td><code>patrika-web/</code></td><td>32 collected</td></tr>
+  <tr><td>API</td><td>Playwright APIRequestContext</td><td>async</td><td>Patrika GraphQL (+ REST)</td><td><code>patrika-api/</code></td><td class="ok">15 pass / 4 skip</td></tr>
+</table>
+
+<h2>2. Repository layout</h2>
+<pre>patrika-mobile/
+├── config/            # settings + Appium capability builders — shared by ALL layers
+├── core/              # Appium server lifecycle + driver factory
+├── screens/           # mobile screen objects (BaseScreen, HomeScreen)
+├── tests/             # mobile tests
+├── visual/            # screenshot conformance — compare.py, comparer.py, baseline/
+├── test-data/         # MobileTests.csv — mobile scenario source
+├── builds/            # dev .apk files (gitignored) — newest is run
+├── scripts/           # fetch_diawi.py · upload_browserstack.py · browserstack_devices.py
+├── conftest.py · pytest.ini · requirements.txt · .env   # mobile + shared config
+├── run_all.py         # one-shot runner across all three layers -> reports/index.html
+├── patrika-web/       # Playwright web suite (pages/, tests/, test-data/, docs/)
+└── patrika-api/       # Playwright API suite (client/, queries/, schemas/, tests/, test-data/)</pre>
+<p>Each nested layer keeps <strong>only</strong> its own <code>conftest.py</code>, <code>pytest.ini</code>, and test code — settings, dependencies, and ignore rules live once at the root.</p>
+
+<h2>3. Unified configuration</h2>
+<p>Everything is read once, at import, from the project-root <code>.env</code> into frozen dataclasses in <code>config/settings.py</code>: <code>WebSettings</code>, <code>AppiumSettings</code>, <code>AndroidSettings</code>, <code>IOSSettings</code>, <code>ApiSettings</code>. No config values are hardcoded in tests. There is <strong>no per-layer <code>.env</code>, <code>requirements.txt</code>, or <code>.gitignore</code></strong> — a July cleanup removed the web layer's duplicated config and stale TypeScript scaffolding, so the three layers are configured from one place.</p>
+
+<h2 class="pagebreak">4. Mobile layer (Appium)</h2>
+<p>Session-scoped fixture chain in <code>conftest.py</code>, short-circuiting when prerequisites are missing:</p>
+<pre>device_ready ──▶ appium_server ──▶ driver ──▶ home_screen (per test)
+   │ skips run if no device / app not installed (missing prereq, not a defect)
+   └ one app session per run (a cold launch costs 30–60s)</pre>
+<h3>The defining finding: the app is React Native</h3>
+<p>The Android app exposes <strong>exactly two resource-ids</strong> on the whole screen, so nothing can be located by id. Every locator is anchored on <code>content-desc</code> or widget class, each verified live on a device (vivo V2145, Android 15). Consequences handled in code: a story card's headline is its <code>content-desc</code> (not text); of three <code>scrollable</code> elements, <code>FEED</code> names the vertical ScrollView specifically; the section tabs are a horizontal pager so the suite tolerates off-screen tabs.</p>
+<div class="callout avoid-break">
+  <div class="t">Launch reliability fix</div>
+  The capability builder set <code>appWaitActivity='*'</code>, which matches the launcher — on a slow cold start Appium declared the session ready while the phone was still on its home screen, failing every locator. It now waits for the app's own activity (<code>MainActivity</code>). This is the fix that turned an all-fail run back to 11 green.
+</div>
+
+<h3>Running against dev builds (.apk via Diawi)</h3>
+<p>App 2.0 ships as <code>.apk</code> through <strong>Diawi</strong>, not the Play Store, so the suite installs and runs arbitrary builds:</p>
+<ul>
+  <li>Set <code>ANDROID_APP_PATH</code>, or drop <code>.apk</code> files in <code>builds/</code> — the <strong>newest is used</strong>.</li>
+  <li>Package and launch activity are <strong>auto-detected from the APK via <code>aapt</code></strong>, so a dev/staging applicationId works with no config change; foreground checks use the effective package.</li>
+  <li><code>scripts/fetch_diawi.py &lt;link&gt;</code> downloads a build into <code>builds/</code>. Diawi's API is upload-only, so the input is one build's share link (or a direct <code>--url</code>); the link-resolution step is finalised against a real Diawi build.</li>
+</ul>
+<p>Validated end-to-end against a real APK pulled from the device: resolution, aapt detection, and Appium's install/launch path all confirmed.</p>
+
+<h3>Running on cloud devices (BrowserStack App Automate)</h3>
+<p>The same suite runs on BrowserStack's real devices with <strong>no local device and no local Appium server</strong> — <code>MOBILE_PROVIDER=browserstack</code> connects straight to the cloud hub. Useful precisely because the local vivo device is unstable (below).</p>
+<ul>
+  <li><code>scripts/upload_browserstack.py</code> uploads the build the framework would run anyway (<code>ANDROID_APP_PATH</code>, else the newest APK) and prints a <code>bs://&lt;hash&gt;</code> URL for <code>BROWSERSTACK_APP</code>.</li>
+  <li><code>BROWSERSTACK_DEVICE</code> + <code>BROWSERSTACK_OS_VERSION</code> select the device; both must match BrowserStack's catalogue <strong>exactly</strong>, so <code>scripts/browserstack_devices.py</code> prints the account's live list (filters: <code>--platform</code>, <code>--search</code>, <code>--os-version</code>, <code>--json</code>).</li>
+  <li>Settings come from the environment and a shell variable beats <code>.env</code>, so a single run can target another device without editing any file — which is also how a device matrix is looped in PowerShell.</li>
+  <li>Misconfiguration <strong>skips with a message naming the gap</strong> (no credentials / no uploaded app) rather than failing.</li>
+</ul>
+<pre>.venv\Scripts\python.exe scripts\browserstack_devices.py --platform android
+$env:MOBILE_PROVIDER="browserstack"
+$env:BROWSERSTACK_DEVICE="Google Pixel 9"; $env:BROWSERSTACK_OS_VERSION="15.0"
+.venv\Scripts\python.exe -m pytest</pre>
+<p>Cloud runs are <strong>Android-only</strong> today: the cloud capability builder is <code>UiAutomator2Options</code> with <code>platformName=Android</code>, so iOS on BrowserStack needs an XCUITest variant and an uploaded <code>.ipa</code>.</p>
+
+<h2>5. Web layer (Playwright)</h2>
+<p>Async Playwright driving www.patrika.com, in <code>patrika-web/</code>. Page Object Model (<code>BasePage</code>, <code>HomePage</code>, <code>LoginPage</code>) whose method names mirror the mobile <code>screens/</code>. Its <code>conftest.py</code> now reads the shared root <code>.env</code> via <code>WebSettings</code> (browser launches headless from config). Suites: homepage content blocks and CSV-driven login (32 tests collected). Docs consolidated to a concise README, the CSV login guide, and the web handover.</p>
+
+<h2>6. API layer (GraphQL/REST)</h2>
+<p>Async, built on Playwright's <strong>APIRequestContext</strong>, GraphQL-first, live against <code>https://patrika-be-develop.go-vip.net/graphql</code>.</p>
+<ul>
+  <li><strong>ApiClient</strong> — async get/post/graphql wrapper; times every call; on a 401 refreshes the token and retries once.</li>
+  <li><strong>JWTAuth</strong> — logs in once per session, reads tokens by dotted path, refreshes (re-login fallback).</li>
+  <li><strong>validate_schema</strong> — dependency-free structural validator with exact failure paths.</li>
+  <li>The single-article resolver <code>mobileStoryById_v1</code> was found by schema introspection; tests cover status, schema, app-contract, two negatives, and a response-time budget.</li>
+</ul>
+<p><strong>15 passed / 4 skipped.</strong> The 4 skips are the JWT auth tests, waiting on the login endpoint — the auth machinery is built and unit-tested offline; it just needs <code>API_LOGIN_URL</code> + credentials in <code>.env</code>.</p>
+
+<h2>7. Data-driven testing (CSV)</h2>
+<p>Each layer takes scenarios from a CSV in a <code>test-data/</code> folder — the web layer's pattern, now extended to mobile and API. Fill rows; each <code>Automatable = Yes</code> row becomes a test.</p>
+<table class="avoid-break">
+  <tr><th>Layer</th><th>File</th><th>Layer-specific columns</th></tr>
+  <tr><td>Web</td><td><code>patrika-web/test-data/*.csv</code></td><td>Base URL, Method, Endpoint, Request Headers/Body</td></tr>
+  <tr><td>Mobile</td><td><code>test-data/MobileTests.csv</code></td><td>Platform, Screen</td></tr>
+  <tr><td>API</td><td><code>patrika-api/test-data/ApiTests.csv</code></td><td>API Type, Operation, Auth Required, Request Variables/Body, Expected Status</td></tr>
+</table>
+<p>Common columns across all three: TC_ID, Module, Title, Priority, Automatable, Test Type, Preconditions/Steps, Test Data, Expected Result, Actual Result, Status.</p>
+
+<h2 class="pagebreak">8. Visual conformance (real build vs prototype)</h2>
+<p>The app-2.0 prototype is the <strong>UI/UX reference</strong>, so a build is checked against it visually as well as functionally. The <code>visual/</code> package screenshots a screen and diffs it against a committed baseline PNG; a check passes if the mismatch stays under <code>VISUAL_THRESHOLD</code> (2% by default), and a failing check writes a diff image with the changed pixels in red.</p>
+<table class="avoid-break">
+  <tr><th>Piece</th><th>Role</th></tr>
+  <tr><td><code>visual/compare.py</code></td><td>Pillow-only diff engine — per-pixel tolerance (absorbs anti-alias and compression noise), region masking, pass threshold, highlighted diff image, mismatch ratio.</td></tr>
+  <tr><td><code>visual/comparer.py</code></td><td><code>VisualComparer.check()</code> — capture a screen and either save it as the baseline or diff it against the stored one.</td></tr>
+  <tr><td><code>visual/baseline/</code></td><td>Committed reference PNGs, one per screen.</td></tr>
+  <tr><td>Wiring</td><td><code>VisualSettings</code> in <code>config/</code>, a <code>visual</code> fixture and <code>visual</code> marker, <code>VISUAL_MODE</code> / <code>VISUAL_THRESHOLD</code> in <code>.env</code>.</td></tr>
+</table>
+<pre># 1. capture baselines from the prototype  -> visual/baseline/&lt;screen&gt;.png
+$env:VISUAL_MODE="baseline";  .venv\Scripts\python.exe -m pytest -m visual
+
+# 2. diff the real build                   -> reports/visual/&lt;screen&gt;.diff.png
+$env:VISUAL_MODE="compare";   .venv\Scripts\python.exe -m pytest -m visual</pre>
+<div class="callout avoid-break">
+  <div class="t">Two things to know before trusting a result</div>
+  <strong>The news feed changes on every load</strong> — mask its region in <code>check()</code>, or compare only the header/nav chrome, otherwise the diff fails on new content rather than on a real regression. And <strong>baselines are resolution-specific</strong>: capture and compare on the same device or emulator.
+</div>
+<p>The engine was validated device-free with synthetic images (identical passes at 0%, a changed region fails, masking that region passes, size mismatch handled). Currently one build-agnostic launch-screen check ships, and it <strong>skips cleanly until a baseline exists</strong> — per-screen checks are added alongside the app-2.0 screen objects. Depends on Pillow.</p>
+
+<h2 class="pagebreak">9. Running</h2>
+<pre># Setup (once)
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+copy .env.example .env
+npm install -g appium && appium driver install uiautomator2
+
+# Per layer
+.venv\Scripts\python.exe -m pytest                 # mobile (repo root, device attached)
+$env:MOBILE_PROVIDER="browserstack"; .venv\Scripts\python.exe -m pytest      # mobile on a cloud device
+cd patrika-web  && ..\.venv\Scripts\python.exe -m pytest   # web
+cd patrika-api  && ..\.venv\Scripts\python.exe -m pytest   # api
+
+# All three + combined dashboard
+.venv\Scripts\python.exe run_all.py                # -> reports/index.html
+.venv\Scripts\python.exe run_all.py --only api web
+.venv\Scripts\python.exe run_all.py --open</pre>
+
+<h2>10. Reports</h2>
+<p>Each layer writes its own <strong>self-contained</strong> pytest-html report next to where it runs (all gitignored). <code>run_all.py</code> adds a combined dashboard with a per-layer pass/fail/skip tally, each card linking to that layer's report; it honours real states (a layer whose tests all skip shows SKIPPED, not failure) and exits non-zero only on real failures, so CI can gate on it.</p>
+<table class="avoid-break">
+  <tr><th>Layer</th><th>Report</th></tr>
+  <tr><td>Mobile</td><td><code>reports/mobile-report.html</code> (+ screenshots / page-source / appium log on failure)</td></tr>
+  <tr><td>Web</td><td><code>patrika-web/reports/pytest-report.html</code></td></tr>
+  <tr><td>API</td><td><code>patrika-api/reports/api-report.html</code></td></tr>
+  <tr><td>Combined</td><td><code>reports/index.html</code> — from <code>run_all.py</code></td></tr>
+</table>
+
+<h2>11. Connecting a device</h2>
+<ul>
+  <li>If <code>adb devices</code> is empty while plugged in, check Device Manager: Windows may bind the generic <em>WinUsb</em> driver to the phone's ADB interface, which <code>adb</code> can't see. Fix with the Google USB Driver, or use wireless.</li>
+  <li><strong>Wireless debugging</strong> (used for the green runs): <code>adb mdns services</code> to discover, then <code>adb connect &lt;ip:port&gt;</code>.</li>
+  <li><span class="warn">Known instability:</span> the vivo test device's uiautomator2 instrumentation crashes intermittently and the wireless link drops mid-session. Enable vivo "USB debugging (Security settings)", "Stay awake", and turn battery optimisation off for stable runs. Not a framework defect.</li>
+  <li><strong>Sidestep the device entirely</strong> with <code>MOBILE_PROVIDER=browserstack</code> (section 4) — a cloud device needs no cable, no driver, and no local Appium server.</li>
+</ul>
+
+<h2>12. Status &amp; next steps</h2>
+<div class="two">
+  <div>
+    <h3>Green / done</h3>
+    <ul>
+      <li>Mobile: 11 tests on device</li>
+      <li>API: 15 pass (GraphQL), live endpoint</li>
+      <li>Web: 32 collected</li>
+      <li>Unified config, runner + dashboard</li>
+      <li>APK/Diawi support, CSV templates</li>
+      <li>Visual conformance engine (validated device-free)</li>
+      <li>BrowserStack cloud devices (Android), build uploaded</li>
+    </ul>
+  </div>
+  <div>
+    <h3>Open</h3>
+    <ul>
+      <li>Login API → lights up 4 skipped auth tests</li>
+      <li>Real Diawi link → finalise the fetcher</li>
+      <li>Stable device for a full green APK run</li>
+      <li>Fill CSV templates → generate more scripts</li>
+      <li>Capture prototype baselines → per-screen visual checks</li>
+      <li>iOS scaffolded, not yet run (cloud iOS needs an XCUITest builder); no CI yet</li>
+      <li><code>main</code> unpushed (ahead of origin)</li>
+    </ul>
+  </div>
+</div>
+
+<h2>13. Environment</h2>
+<p>Appium 3.5.2 · uiautomator2 8.1.0 · Playwright (async) · Python 3.14.6 · pytest 9.1.1 · Pillow 12.3.0 · device vivo V2145, Android 15 (SDK 35) · app <code>com.vserv.rajasthanpatrika</code> · aapt from build-tools 36.0.0.</p>
+
+<div class="foot">Patrika Automation Framework · internal handover · generated 31 Jul 2026 · reflects commits through 39788bc, plus the BrowserStack device lister.</div>
+
+</body>
+</html>
