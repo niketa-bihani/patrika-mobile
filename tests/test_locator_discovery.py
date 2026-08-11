@@ -40,11 +40,13 @@ class TestLocatorDiscovery:
         source_path = screen.dump_page_source(f"home-screen-{platform}.xml")
         shot_path = screen.take_screenshot(f"home-screen-{platform}.png")
 
-        print(f"\n📄 Hierarchy : {source_path}")
-        print(f"🖼️  Screenshot: {shot_path}")
-        print(f"📦 App       : {effective_app_package()}")
+        # ASCII only — this output is usually redirected to a file, and Windows
+        # encodes that as cp1252 (see conftest's banner for the same reason).
+        print(f"\nHierarchy : {source_path}")
+        print(f"Screenshot: {shot_path}")
+        print(f"App       : {effective_app_package()}")
         if platform == ANDROID:
-            print(f"🎬 Activity  : {screen.get_current_activity()}")
+            print(f"Activity  : {screen.get_current_activity()}")
 
         if platform == ANDROID:
             self._dump_android(screen)
@@ -67,7 +69,7 @@ class TestLocatorDiscovery:
                 continue
             if resource_id and resource_id not in seen:
                 seen.add(resource_id)
-                print(f"  {resource_id}" + (f"   ← {text[:60]!r}" if text else ""))
+                print(f"  {resource_id}" + (f"   <- {text[:60]!r}" if text else ""))
 
         print("\n--- content-desc values on screen ---")
         for element in screen.find_all((AppiumBy.XPATH, "//*[@content-desc]")):

@@ -143,7 +143,7 @@ def run_layer(layer: Dict, extra_args: List[str]) -> Result:
         junit.unlink()  # avoid reading a stale file if this run bails early
 
     cmd = [sys.executable, "-m", "pytest", f"--junitxml={junit}", *extra_args]
-    print(f"\n{'=' * 70}\n▶ {layer['name']} layer  ({layer['tool']})\n  {' '.join(cmd)}\n{'=' * 70}",
+    print(f"\n{'=' * 70}\n> {layer['name']} layer  ({layer['tool']})\n  {' '.join(cmd)}\n{'=' * 70}",
           flush=True)  # flush so this header precedes the child's inherited stdout
 
     # A layer may pin part of its environment (the mobile layer pins the

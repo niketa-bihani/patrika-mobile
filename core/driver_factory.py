@@ -97,7 +97,9 @@ class AppiumServer:
             RuntimeError: If the `appium` executable cannot be found on PATH
         """
         if is_appium_running(self.url):
-            print(f"ℹ️  Reusing Appium server already running at {self.url}")
+            # ASCII only: a redirected run on Windows encodes stdout as cp1252,
+            # and a non-encodable character raises mid-run.
+            print(f"[appium] Reusing server already running at {self.url}")
             return True
 
         if not self.settings.auto_start:
@@ -115,7 +117,7 @@ class AppiumServer:
         os.makedirs("reports", exist_ok=True)
         self._log_file = open("reports/appium-server.log", "w", encoding="utf-8")
 
-        print(f"🚀 Starting Appium server on {self.url} ...")
+        print(f"[appium] Starting server on {self.url} ...")
         self._process = subprocess.Popen(
             [
                 executable,
@@ -133,7 +135,7 @@ class AppiumServer:
         deadline = time.time() + self.settings.start_timeout
         while time.time() < deadline:
             if is_appium_running(self.url):
-                print(f"✅ Appium server ready at {self.url}")
+                print(f"[appium] Server ready at {self.url}")
                 return True
             if self._process.poll() is not None:
                 self._close_log()
@@ -152,7 +154,7 @@ class AppiumServer:
     def stop(self) -> None:
         """Stop the Appium server, but only if this manager started it."""
         if self._process and self._owns_process:
-            print("🛑 Stopping Appium server ...")
+            print("[appium] Stopping server ...")
             self._process.terminate()
             try:
                 self._process.wait(timeout=15)

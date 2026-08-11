@@ -114,8 +114,11 @@ def _print_run_banner() -> None:
         if provider == BROWSERSTACK
         else "local device"
     )
-    print(f"\n📱 {platform} · {device} · target={role}"
-          f"\n   {build} → {effective_app_package()}")
+    # ASCII only: stdout is cp1252 when a run is redirected to a file or a CI
+    # log on Windows, and a non-encodable character here aborts the whole
+    # session from pytest_configure, before a single test is collected.
+    print(f"\n[run] {platform} | {device} | target={role}"
+          f"\n      {build} -> {effective_app_package()}")
 
 
 def pytest_collection_modifyitems(config, items):
@@ -160,8 +163,9 @@ def _app_target_ready() -> None:
     through to "run whatever is installed" — a silent wrong-target run, and the
     baselines captured from it would be worthless.
 
-    Cloud runs are exempt: there the app is whichever build was uploaded to
-    BROWSERSTACK_APP, so the role is chosen at upload time, not here.
+    Cloud runs check the same thing one level up: the role selects which
+    uploaded app the session installs, and `_cloud_device_ready` skips naming
+    the variable that is empty.
     """
     if get_app_target() != PROTOTYPE or resolve_app_path():
         return
