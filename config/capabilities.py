@@ -19,6 +19,7 @@ from config.settings import (
     IOSSettings,
     apk_badging,
     get_platform,
+    ipa_metadata,
     resolve_app_path,
 )
 
@@ -93,24 +94,38 @@ def build_android_options(overrides: Optional[Dict[str, Any]] = None) -> UiAutom
     return options
 
 
-def build_browserstack_options(overrides: Optional[Dict[str, Any]] = None) -> UiAutomator2Options:
+def build_browserstack_options(
+    platform: Optional[str] = None,
+    overrides: Optional[Dict[str, Any]] = None,
+):
     """
-    Build capabilities for a BrowserStack App Automate (cloud) Android session.
+    Build capabilities for a BrowserStack App Automate (cloud) session.
 
     The app is the uploaded bs://<hash> URL; credentials, device, and run
-    metadata go in the `bstack:options` capability.
+    metadata go in the `bstack:options` capability. The automation engine
+    follows the platform — uiautomator2 for Android, XCUITest for iOS — which is
+    what makes an iOS cloud run possible from a non-macOS machine: the hub owns
+    the Mac and the WebDriverAgent build, not this one.
 
     Args:
+        platform: 'android' or 'ios'; defaults to MOBILE_PLATFORM from .env
         overrides: Extra capabilities merged in last
 
     Returns:
-        Configured UiAutomator2Options for the BrowserStack hub
+        UiAutomator2Options or XCUITestOptions targeting the BrowserStack hub
     """
-    cfg = BrowserStackSettings.from_env()
-    options = UiAutomator2Options()
+    target = (platform or get_platform()).lower()
+    cfg = BrowserStackSettings.from_env(target)
 
-    options.platform_name = "Android"
-    options.automation_name = "UiAutomator2"
+    if target == IOS:
+        options = XCUITestOptions()
+        options.platform_name = "iOS"
+        options.automation_name = "XCUITest"
+    else:
+        options = UiAutomator2Options()
+        options.platform_name = "Android"
+        options.automation_name = "UiAutomator2"
+
     options.device_name = cfg.device
     options.platform_version = cfg.os_version
     if cfg.app:
@@ -121,7 +136,7 @@ def build_browserstack_options(overrides: Optional[Dict[str, Any]] = None) -> Ui
         "accessKey": cfg.access_key,
         "projectName": cfg.project,
         "buildName": cfg.build,
-        "sessionName": "Patrika mobile",
+        "sessionName": f"Patrika mobile ({target})",
     })
 
     for key, value in (overrides or {}).items():
@@ -132,6 +147,10 @@ def build_browserstack_options(overrides: Optional[Dict[str, Any]] = None) -> Ui
 def build_ios_options(overrides: Optional[Dict[str, Any]] = None) -> XCUITestOptions:
     """
     Build iOS (XCUITest) capabilities.
+
+    Mirrors the Android builder: a build in the build dir (or IOS_APP_PATH) wins
+    over the installed app, and its bundle id comes from the build's own
+    Info.plist rather than from .env, so a dev/staging bundle id works as-is.
 
     Args:
         overrides: Extra capabilities merged in last (wins over env settings)
@@ -147,16 +166,25 @@ def build_ios_options(overrides: Optional[Dict[str, Any]] = None) -> XCUITestOpt
     options.device_name = cfg.device_name
     options.platform_version = cfg.platform_version
     options.no_reset = cfg.no_reset
+    options.full_reset = cfg.full_reset
     options.new_command_timeout = cfg.new_command_timeout
+    options.auto_accept_alerts = cfg.auto_accept_alerts
 
     if cfg.udid:
         options.udid = cfg.udid
-    if cfg.app_path:
-        options.app = cfg.app_path
+
+    app = resolve_app_path(IOS)
+    if app:
+        options.app = app
+        bundle_id = ipa_metadata(app).get("bundle_id") or cfg.bundle_id
+        if bundle_id:
+            options.bundle_id = bundle_id
     elif cfg.bundle_id:
         options.bundle_id = cfg.bundle_id
 
-    options.set_capability("wdaLaunchTimeout", 120000)
+    options.set_capability("wdaLaunchTimeout", cfg.wda_launch_timeout * 1000)
+    # Ride out a slow first launch on a freshly installed build.
+    options.set_capability("appLaunchTimeout", 120000)
 
     for key, value in (overrides or {}).items():
         options.set_capability(key, value)

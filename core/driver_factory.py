@@ -8,6 +8,7 @@ actually attached, and creating the WebDriver with the right capabilities.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -29,6 +30,7 @@ from config.settings import (
     ensure_android_env,
     get_mobile_provider,
     get_platform,
+    ios_local_supported,
 )
 
 
@@ -193,6 +195,38 @@ def list_android_devices() -> List[str]:
     return serials
 
 
+def list_ios_devices() -> List[str]:
+    """
+    Return the UDIDs of real iOS devices attached to this machine.
+
+    Only meaningful on macOS: the lookup goes through Xcode's `xctrace`, and an
+    iOS session cannot be driven locally from anywhere else anyway (see
+    `ios_local_supported`). Simulators are excluded — the .ipa in builds/ is
+    signed for real hardware and will not install on one.
+
+    Returns:
+        List of device UDIDs; empty off macOS or when nothing is attached
+    """
+    if not ios_local_supported():
+        return []
+    try:
+        result = subprocess.run(
+            ["xcrun", "xctrace", "list", "devices"],
+            capture_output=True, text=True, timeout=60, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+
+    udids = []
+    for line in result.stdout.splitlines():
+        if line.strip().startswith("== Simulators =="):
+            break  # everything below this header is a simulator
+        match = re.search(r"\(([0-9A-Fa-f-]{25,})\)\s*$", line.strip())
+        if match and not line.strip().startswith("My Mac"):
+            udids.append(match.group(1))
+    return udids
+
+
 def is_android_app_installed(package: str) -> bool:
     """
     Check whether a package is installed on the attached Android device.
@@ -232,12 +266,12 @@ def create_mobile_driver(
     Returns:
         A connected Appium WebDriver
     """
+    target = (platform or get_platform()).lower()
     if get_mobile_provider() == BROWSERSTACK:
         # Cloud run: connect straight to the BrowserStack hub, no local server.
-        options = build_browserstack_options(overrides)
+        options = build_browserstack_options(target, overrides)
         url = BrowserStackSettings.HUB_URL
     else:
-        target = (platform or get_platform()).lower()
         if target == ANDROID:
             ensure_android_env()
         options = build_options(target, overrides)
@@ -256,4 +290,5 @@ __all__ = [
     "is_android_app_installed",
     "is_appium_running",
     "list_android_devices",
+    "list_ios_devices",
 ]

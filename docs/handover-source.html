@@ -44,14 +44,14 @@
 <div class="cover">
   <h1>Patrika Automation Framework</h1>
   <p class="sub">Handover Brief — Mobile (Appium) · Web (Playwright) · API (GraphQL/REST)</p>
-  <p class="meta">Updated 31 Jul 2026 &nbsp;·&nbsp; Three unified layers, one configuration &nbsp;·&nbsp; API live, mobile green on device and on BrowserStack, visual conformance against the prototype</p>
+  <p class="meta">Updated 11 Aug 2026 &nbsp;·&nbsp; Three unified layers, one configuration &nbsp;·&nbsp; API live, mobile green on device and on BrowserStack, iOS build wired end to end, visual conformance against the prototype</p>
 </div>
 
 <h2>1. What this is</h2>
 <p>One repository with <strong>three automation layers</strong> that share a single <code>.env</code> and a single <code>config/</code> package, and a deliberately parallel design so a test reads the same whichever surface it drives. Each layer runs as its own pytest session (own <code>conftest.py</code> + <code>pytest.ini</code>); they meet only at the shared configuration.</p>
 <table class="avoid-break">
   <tr><th>Layer</th><th>Tool</th><th>Style</th><th>Target</th><th>Lives in</th><th>Status</th></tr>
-  <tr><td>Mobile</td><td>Appium + uiautomator2</td><td>sync</td><td>Patrika Hindi News app (Android; iOS scaffolded)</td><td>repo root</td><td class="ok">11 green on device</td></tr>
+  <tr><td>Mobile</td><td>Appium + uiautomator2 / XCUITest</td><td>sync</td><td>Patrika Hindi News app (Android <code>.apk</code> + iOS <code>.ipa</code>)</td><td>repo root</td><td class="ok">11 green on device (Android); iOS wired, awaiting a cloud run</td></tr>
   <tr><td>Web</td><td>Playwright</td><td>async</td><td>www.patrika.com</td><td><code>patrika-web/</code></td><td>32 collected</td></tr>
   <tr><td>API</td><td>Playwright APIRequestContext</td><td>async</td><td>Patrika GraphQL (+ REST)</td><td><code>patrika-api/</code></td><td class="ok">15 pass / 4 skip</td></tr>
 </table>
@@ -64,7 +64,7 @@
 ├── tests/             # mobile tests
 ├── visual/            # screenshot conformance — compare.py, comparer.py, baseline/
 ├── test-data/         # MobileTests.csv — mobile scenario source
-├── builds/            # dev .apk files (gitignored) — newest is run
+├── builds/            # .apk + .ipa builds (gitignored); prototype/ holds the UI reference
 ├── scripts/           # fetch_diawi.py · upload_browserstack.py · browserstack_devices.py
 ├── conftest.py · pytest.ini · requirements.txt · .env   # mobile + shared config
 ├── run_all.py         # one-shot runner across all three layers -> reports/index.html
@@ -87,19 +87,25 @@
   The capability builder set <code>appWaitActivity='*'</code>, which matches the launcher — on a slow cold start Appium declared the session ready while the phone was still on its home screen, failing every locator. It now waits for the app's own activity (<code>MainActivity</code>). This is the fix that turned an all-fail run back to 11 green.
 </div>
 
-<h3>Running against dev builds (.apk via Diawi)</h3>
-<p>App 2.0 ships as <code>.apk</code> through <strong>Diawi</strong>, not the Play Store, so the suite installs and runs arbitrary builds:</p>
+<h3>Running against dev builds (.apk / .ipa)</h3>
+<p>App 2.0 ships outside the stores — <code>.apk</code> and <code>.ipa</code> through <strong>Diawi</strong> — so the suite installs and runs arbitrary builds:</p>
 <ul>
-  <li>Set <code>ANDROID_APP_PATH</code>, or drop <code>.apk</code> files in <code>builds/</code> — the <strong>newest is used</strong>.</li>
-  <li>Package and launch activity are <strong>auto-detected from the APK via <code>aapt</code></strong>, so a dev/staging applicationId works with no config change; foreground checks use the effective package.</li>
-  <li><code>scripts/fetch_diawi.py &lt;link&gt;</code> downloads a build into <code>builds/</code>. Diawi's API is upload-only, so the input is one build's share link (or a direct <code>--url</code>); the link-resolution step is finalised against a real Diawi build.</li>
+  <li>Set <code>ANDROID_APP_PATH</code> / <code>IOS_APP_PATH</code>, or drop builds in <code>builds/</code> — the <strong>newest for the platform is used</strong>.</li>
+  <li>Package and launch activity are <strong>auto-detected from the APK via <code>aapt</code></strong>, and bundle id, version and minimum OS from the <code>.ipa</code>'s <code>Info.plist</code>, so a dev/staging applicationId works with no config change; foreground checks use the effective id.</li>
+  <li><code>scripts/fetch_diawi.py &lt;link&gt;</code> downloads a build into <code>builds/</code> and handles both extensions (an iOS link resolves through the itms-services manifest to the <code>.ipa</code>). Diawi's API is upload-only, so the input is one build's share link (or a direct <code>--url</code>); the link-resolution step is finalised against a real Diawi build.</li>
 </ul>
 <p>Validated end-to-end against a real APK pulled from the device: resolution, aapt detection, and Appium's install/launch path all confirmed.</p>
+
+<div class="callout avoid-break">
+  <div class="t">The build dir holds two different applications</div>
+  <p>Alongside each platform's build sits the product owners' <strong>prototype</strong> — the UI/UX reference the visual baselines come from, replaced whenever a new one arrives. It is a <em>different app</em> (<code>com.nivesh.patrikanews</code>) from the build under test (<code>com.vserv.rajasthanpatrika</code>), and the two cannot be told apart by date: the newest file in the folder is sometimes one and sometimes the other. Resolving by timestamp alone would have pointed the entire functional suite at the prototype the day a new one landed — silently, and with every assertion still green-looking.</p>
+  <p>So the <strong>name decides the role</strong>: a filename containing <code>prototype</code>, or anything inside <code>builds/prototype/</code>, is the reference and is excluded from the build under test; among the rest, the newest per platform wins. <code>APP_TARGET</code> (<code>build</code> by default, or <code>prototype</code>) chooses which one a session installs, asking for a missing prototype skips the run naming the gap rather than falling back to whatever is installed, and every run prints the file and id it resolved.</p>
+</div>
 
 <h3>Running on cloud devices (BrowserStack App Automate)</h3>
 <p>The same suite runs on BrowserStack's real devices with <strong>no local device and no local Appium server</strong> — <code>MOBILE_PROVIDER=browserstack</code> connects straight to the cloud hub. Useful precisely because the local vivo device is unstable (below).</p>
 <ul>
-  <li><code>scripts/upload_browserstack.py</code> uploads the build the framework would run anyway (<code>ANDROID_APP_PATH</code>, else the newest APK) and prints a <code>bs://&lt;hash&gt;</code> URL for <code>BROWSERSTACK_APP</code>.</li>
+  <li><code>scripts/upload_browserstack.py [--platform ios]</code> uploads the build the framework would run anyway and prints a <code>bs://&lt;hash&gt;</code> URL for <code>BROWSERSTACK_APP</code> / <code>BROWSERSTACK_APP_IOS</code>.</li>
   <li><code>BROWSERSTACK_DEVICE</code> + <code>BROWSERSTACK_OS_VERSION</code> select the device; both must match BrowserStack's catalogue <strong>exactly</strong>, so <code>scripts/browserstack_devices.py</code> prints the account's live list (filters: <code>--platform</code>, <code>--search</code>, <code>--os-version</code>, <code>--json</code>).</li>
   <li>Settings come from the environment and a shell variable beats <code>.env</code>, so a single run can target another device without editing any file — which is also how a device matrix is looped in PowerShell.</li>
   <li>Misconfiguration <strong>skips with a message naming the gap</strong> (no credentials / no uploaded app) rather than failing.</li>
@@ -108,7 +114,22 @@
 $env:MOBILE_PROVIDER="browserstack"
 $env:BROWSERSTACK_DEVICE="Google Pixel 9"; $env:BROWSERSTACK_OS_VERSION="15.0"
 .venv\Scripts\python.exe -m pytest</pre>
-<p>Cloud runs are <strong>Android-only</strong> today: the cloud capability builder is <code>UiAutomator2Options</code> with <code>platformName=Android</code>, so iOS on BrowserStack needs an XCUITest variant and an uploaded <code>.ipa</code>.</p>
+<p>Cloud runs cover <strong>both platforms</strong>: the capability builder follows <code>MOBILE_PLATFORM</code>, emitting <code>UiAutomator2Options</code> for Android and <code>XCUITestOptions</code> for iOS. App, device and OS version are per-platform variables (<code>BROWSERSTACK_APP</code> / <code>BROWSERSTACK_APP_IOS</code> and so on) since the two builds are separate uploads on different hardware; credentials and the build name are shared, so both platforms' sessions group under one build in the dashboard.</p>
+
+<h2 id="ios">4b. iOS layer (XCUITest)</h2>
+<p>The iOS build is <code>builds/PatrikaNews.ipa</code> — Patrika News 2.2.0 (70), <code>com.patrika.mobileapp</code>, minimum iOS 15.1, signed for real hardware (so no simulator). It is the same React Native codebase as the Android app, which is what makes the existing tests describe it too: <code>MOBILE_PLATFORM=ios</code> is the whole switch, and no test changed to accommodate it.</p>
+<ul>
+  <li><strong>The build identifies itself.</strong> <code>ipa_metadata()</code> reads bundle id, version and minimum OS out of <code>Payload/&lt;App&gt;.app/Info.plist</code> inside the <code>.ipa</code> — pure <code>zipfile</code> + <code>plistlib</code>, no macOS needed — mirroring how <code>apk_badging()</code> reads package and activity from the APK. <code>IOS_BUNDLE_ID</code> is only the fallback for an already-installed app.</li>
+  <li><strong>One screen object, two vocabularies.</strong> uiautomator2 exposes <code>resource-id</code>/<code>content-desc</code>; XCUITest exposes element types plus <code>name</code>/<code>label</code>. <code>platform_locator()</code> picks the locator, and the new <code>get_all_labels()</code> reads whichever attribute carries the label, so the content methods work unchanged on both.</li>
+  <li><strong>Foreground checks went platform-neutral.</strong> <code>current_package</code> answers "is the app on screen" on Android but returns nothing under XCUITest, so the check now goes through <code>query_app_state</code>, which both drivers implement for a package id and a bundle id alike.</li>
+  <li><strong>Where it can run.</strong> XCUITest reaches a device through WebDriverAgent, which only Xcode builds — a local iOS run needs macOS. From Windows the suite skips with exactly that message and points at the cloud path, rather than failing deep inside session creation.</li>
+  <li><span class="warn">Not yet confirmed:</span> the iOS locators are written from the shape the shared React Native codebase produces and have not been seen against a running iOS session; the header icons in particular guess at accessibility ids. <code>tests/test_locator_discovery.py</code> now dumps the live iOS hierarchy grouped by element type for exactly this purpose.</li>
+</ul>
+<pre>.venv\Scripts\python.exe scripts\upload_browserstack.py --platform ios
+# set the printed bs://&lt;hash&gt; as BROWSERSTACK_APP_IOS, then:
+$env:MOBILE_PLATFORM="ios"; $env:MOBILE_PROVIDER="browserstack"
+.venv\Scripts\python.exe -m pytest</pre>
+<p>Reports, failure screenshots, page-source dumps and visual baselines are all named per platform, so an iOS run never overwrites the Android evidence. <code>run_all.py --mobile-platform android ios</code> puts both on one dashboard as two cards.</p>
 
 <h2>5. Web layer (Playwright)</h2>
 <p>Async Playwright driving www.patrika.com, in <code>patrika-web/</code>. Page Object Model (<code>BasePage</code>, <code>HomePage</code>, <code>LoginPage</code>) whose method names mirror the mobile <code>screens/</code>. Its <code>conftest.py</code> now reads the shared root <code>.env</code> via <code>WebSettings</code> (browser launches headless from config). Suites: homepage content blocks and CSV-driven login (32 tests collected). Docs consolidated to a concise README, the CSV login guide, and the web handover.</p>
@@ -139,17 +160,19 @@ $env:BROWSERSTACK_DEVICE="Google Pixel 9"; $env:BROWSERSTACK_OS_VERSION="15.0"
   <tr><th>Piece</th><th>Role</th></tr>
   <tr><td><code>visual/compare.py</code></td><td>Pillow-only diff engine — per-pixel tolerance (absorbs anti-alias and compression noise), region masking, pass threshold, highlighted diff image, mismatch ratio.</td></tr>
   <tr><td><code>visual/comparer.py</code></td><td><code>VisualComparer.check()</code> — capture a screen and either save it as the baseline or diff it against the stored one.</td></tr>
-  <tr><td><code>visual/baseline/</code></td><td>Committed reference PNGs, one per screen.</td></tr>
+  <tr><td><code>visual/baseline/</code></td><td>Committed reference PNGs, one per screen, per platform.</td></tr>
   <tr><td>Wiring</td><td><code>VisualSettings</code> in <code>config/</code>, a <code>visual</code> fixture and <code>visual</code> marker, <code>VISUAL_MODE</code> / <code>VISUAL_THRESHOLD</code> in <code>.env</code>.</td></tr>
 </table>
-<pre># 1. capture baselines from the prototype  -> visual/baseline/&lt;screen&gt;.png
-$env:VISUAL_MODE="baseline";  .venv\Scripts\python.exe -m pytest -m visual
+<pre># 1. capture baselines from the prototype  -> visual/baseline/&lt;platform&gt;/&lt;screen&gt;.png
+$env:APP_TARGET="prototype"; $env:VISUAL_MODE="baseline"
+.venv\Scripts\python.exe -m pytest -m visual
 
-# 2. diff the real build                   -> reports/visual/&lt;screen&gt;.diff.png
-$env:VISUAL_MODE="compare";   .venv\Scripts\python.exe -m pytest -m visual</pre>
+# 2. diff the real build                   -> reports/visual/&lt;platform&gt;/&lt;screen&gt;.diff.png
+$env:APP_TARGET="build";     $env:VISUAL_MODE="compare"
+.venv\Scripts\python.exe -m pytest -m visual</pre>
 <div class="callout avoid-break">
-  <div class="t">Two things to know before trusting a result</div>
-  <strong>The news feed changes on every load</strong> — mask its region in <code>check()</code>, or compare only the header/nav chrome, otherwise the diff fails on new content rather than on a real regression. And <strong>baselines are resolution-specific</strong>: capture and compare on the same device or emulator.
+  <div class="t">Three things to know before trusting a result</div>
+  <strong>The news feed changes on every load</strong> — mask its region in <code>check()</code>, or compare only the header/nav chrome, otherwise the diff fails on new content rather than on a real regression. <strong>Baselines are resolution-specific</strong>: capture and compare on the same device or emulator, which is why they are stored per platform. And a baseline captured from the <em>build</em> rather than the prototype compares the build against itself and always passes — the run banner prints <code>target=build</code> / <code>target=prototype</code>, so check it before trusting a green visual run.
 </div>
 <p>The engine was validated device-free with synthetic images (identical passes at 0%, a changed region fails, masking that region passes, size mismatch handled). Currently one build-agnostic launch-screen check ships, and it <strong>skips cleanly until a baseline exists</strong> — per-screen checks are added alongside the app-2.0 screen objects. Depends on Pillow.</p>
 
@@ -158,7 +181,7 @@ $env:VISUAL_MODE="compare";   .venv\Scripts\python.exe -m pytest -m visual</pre>
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 copy .env.example .env
-npm install -g appium && appium driver install uiautomator2
+npm install -g appium && appium driver install uiautomator2 && appium driver install xcuitest
 
 # Per layer
 .venv\Scripts\python.exe -m pytest                 # mobile (repo root, device attached)
@@ -186,7 +209,8 @@ cd patrika-api  && ..\.venv\Scripts\python.exe -m pytest   # api
   <li>If <code>adb devices</code> is empty while plugged in, check Device Manager: Windows may bind the generic <em>WinUsb</em> driver to the phone's ADB interface, which <code>adb</code> can't see. Fix with the Google USB Driver, or use wireless.</li>
   <li><strong>Wireless debugging</strong> (used for the green runs): <code>adb mdns services</code> to discover, then <code>adb connect &lt;ip:port&gt;</code>.</li>
   <li><span class="warn">Known instability:</span> the vivo test device's uiautomator2 instrumentation crashes intermittently and the wireless link drops mid-session. Enable vivo "USB debugging (Security settings)", "Stay awake", and turn battery optimisation off for stable runs. Not a framework defect.</li>
-  <li><strong>Sidestep the device entirely</strong> with <code>MOBILE_PROVIDER=browserstack</code> (section 4) — a cloud device needs no cable, no driver, and no local Appium server.</li>
+  <li><strong>iOS has no equivalent path from Windows</strong> — the connection is Xcode's, not a driver's. On a Mac, a connected and trusted iPhone appears in <code>xcrun xctrace list devices</code> (what <code>list_ios_devices()</code> reads), and the <code>.ipa</code> must be signed for that device's UDID.</li>
+  <li><strong>Sidestep the device entirely</strong> with <code>MOBILE_PROVIDER=browserstack</code> (section 4) — a cloud device needs no cable, no driver, and no local Appium server, and it is the only way to run iOS from this machine.</li>
 </ul>
 
 <h2>12. Status &amp; next steps</h2>
@@ -201,6 +225,7 @@ cd patrika-api  && ..\.venv\Scripts\python.exe -m pytest   # api
       <li>APK/Diawi support, CSV templates</li>
       <li>Visual conformance engine (validated device-free)</li>
       <li>BrowserStack cloud devices (Android), build uploaded</li>
+      <li>iOS wired end to end: <code>.ipa</code> resolved and read, XCUITest caps, cloud iOS, per-platform reports</li>
     </ul>
   </div>
   <div>
@@ -211,16 +236,17 @@ cd patrika-api  && ..\.venv\Scripts\python.exe -m pytest   # api
       <li>Stable device for a full green APK run</li>
       <li>Fill CSV templates → generate more scripts</li>
       <li>Capture prototype baselines → per-screen visual checks</li>
-      <li>iOS scaffolded, not yet run (cloud iOS needs an XCUITest builder); no CI yet</li>
+      <li>Upload the <code>.ipa</code> → first iOS cloud run → confirm the iOS locators</li>
+      <li>No CI yet</li>
       <li><code>main</code> unpushed (ahead of origin)</li>
     </ul>
   </div>
 </div>
 
 <h2>13. Environment</h2>
-<p>Appium 3.5.2 · uiautomator2 8.1.0 · Playwright (async) · Python 3.14.6 · pytest 9.1.1 · Pillow 12.3.0 · device vivo V2145, Android 15 (SDK 35) · app <code>com.vserv.rajasthanpatrika</code> · aapt from build-tools 36.0.0.</p>
+<p>Appium 3.5.2 · uiautomator2 8.1.0 · Appium-Python-Client 5.3.1 · Playwright (async) · Python 3.14.6 · pytest 9.1.1 · Pillow 12.3.0 · device vivo V2145, Android 15 (SDK 35) · Android app <code>com.vserv.rajasthanpatrika</code> (prototype APK <code>com.nivesh.patrikanews</code>) · iOS app <code>com.patrika.mobileapp</code> 2.2.0 (70), min iOS 15.1 · aapt from build-tools 36.0.0. The iOS layer needs <code>appium driver install xcuitest</code>, and macOS + Xcode only for local runs.</p>
 
-<div class="foot">Patrika Automation Framework · internal handover · generated 31 Jul 2026 · reflects commits through 39788bc, plus the BrowserStack device lister.</div>
+<div class="foot">Patrika Automation Framework · internal handover · generated 11 Aug 2026 · reflects commits through d23bb85, plus the iOS platform inclusion.</div>
 
 </body>
 </html>

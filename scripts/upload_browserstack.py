@@ -2,26 +2,40 @@
 """
 Upload a build to BrowserStack App Automate and print its bs://<hash> URL.
 
-By default uploads the app the framework would run (ANDROID_APP_PATH, else the
-newest .apk in the build dir). Set the returned URL as BROWSERSTACK_APP in .env,
-then run the mobile suite with MOBILE_PROVIDER=browserstack.
+By default uploads the app the framework would run on the configured platform:
+the newest .apk in the build dir for Android, the newest .ipa for iOS. Set the
+returned URL as the printed variable in .env, then run the mobile suite with
+MOBILE_PROVIDER=browserstack.
 
-    python scripts/upload_browserstack.py
-    python scripts/upload_browserstack.py path/to/app.apk
+    python scripts/upload_browserstack.py                    # MOBILE_PLATFORM's build
+    python scripts/upload_browserstack.py --platform ios     # the iOS build
+    python scripts/upload_browserstack.py builds/PatrikaNews.ipa
+
+Android and iOS are separate uploads held in separate variables
+(BROWSERSTACK_APP / BROWSERSTACK_APP_IOS), so both platforms stay runnable from
+one .env.
 
 Reads BROWSERSTACK_USERNAME / BROWSERSTACK_ACCESS_KEY from .env.
 """
 
+import argparse
 import base64
 import json
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from config.settings import BrowserStackSettings, resolve_app_path  # noqa: E402
+from config.settings import (  # noqa: E402
+    IOS,
+    BrowserStackSettings,
+    get_platform,
+    ipa_metadata,
+    resolve_app_path,
+)
 
 
 def _multipart(file_path: Path, boundary: str) -> bytes:
@@ -35,10 +49,10 @@ def _multipart(file_path: Path, boundary: str) -> bytes:
     return pre + file_path.read_bytes() + post
 
 
-def upload(apk: Path, cfg: BrowserStackSettings) -> str:
-    """Upload the APK, returning its bs://<hash> app URL."""
+def upload(build: Path, cfg: BrowserStackSettings) -> str:
+    """Upload the build, returning its bs://<hash> app URL."""
     boundary = "----patrikaBrowserStackUpload"
-    body = _multipart(apk, boundary)
+    body = _multipart(build, boundary)
     token = base64.b64encode(f"{cfg.username}:{cfg.access_key}".encode()).decode()
     req = urllib.request.Request(
         cfg.UPLOAD_URL,
@@ -49,9 +63,16 @@ def upload(apk: Path, cfg: BrowserStackSettings) -> str:
             "Content-Type": f"multipart/form-data; boundary={boundary}",
         },
     )
-    print(f"Uploading {apk.name} ({apk.stat().st_size // (1024 * 1024)} MB) to BrowserStack ...")
-    with urllib.request.urlopen(req, timeout=600) as r:
-        payload = json.loads(r.read().decode())
+    size_mb = build.stat().st_size // (1024 * 1024)
+    print(f"Uploading {build.name} ({size_mb} MB) to BrowserStack ...")
+    try:
+        with urllib.request.urlopen(req, timeout=900) as r:
+            payload = json.loads(r.read().decode())
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode(errors="replace")[:500]
+        if exc.code == 401:
+            raise SystemExit("BrowserStack rejected the credentials (401). Check .env.")
+        raise SystemExit(f"Upload failed ({exc.code}): {detail}")
     app_url = payload.get("app_url")
     if not app_url:
         raise SystemExit(f"Upload returned no app_url: {payload}")
@@ -59,19 +80,37 @@ def upload(apk: Path, cfg: BrowserStackSettings) -> str:
 
 
 def main() -> int:
-    cfg = BrowserStackSettings.from_env()
+    parser = argparse.ArgumentParser(description="Upload a build to BrowserStack App Automate.")
+    parser.add_argument("path", nargs="?", help="Build to upload (default: the platform's build)")
+    parser.add_argument("--platform", choices=["android", "ios"],
+                        help="Which platform's build to upload (default: MOBILE_PLATFORM)")
+    args = parser.parse_args()
+
+    platform = args.platform or get_platform()
+    cfg = BrowserStackSettings.from_env(platform)
     if not cfg.is_configured:
         raise SystemExit("Set BROWSERSTACK_USERNAME and BROWSERSTACK_ACCESS_KEY in .env first.")
 
-    apk = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(resolve_app_path())
-    if not apk or not apk.is_file():
-        raise SystemExit(f"No APK to upload ({apk}). Put one in the build dir or pass a path.")
+    build = Path(args.path) if args.path else Path(resolve_app_path(platform))
+    # A .app bundle is a directory, so exists() rather than is_file(); the
+    # uploader below needs a single file, which is what an .ipa/.apk is.
+    if not str(build) or not build.is_file():
+        wanted = ".ipa" if platform == IOS else ".apk"
+        raise SystemExit(
+            f"No {platform} build to upload ({build}). Put a {wanted} in builds/ or pass a path."
+        )
 
-    app_url = upload(apk, cfg)
+    if build.suffix.lower() == ".ipa":
+        meta = ipa_metadata(str(build))
+        if meta:
+            print(f"{meta.get('name')} {meta.get('version')} ({meta.get('build')}) "
+                  f"— {meta.get('bundle_id')}, min iOS {meta.get('min_os')}")
+
+    app_url = upload(build, cfg)
     print(f"\nUploaded. app_url = {app_url}")
     print("Set this in .env:")
-    print(f"  BROWSERSTACK_APP={app_url}")
-    print("Then run:  MOBILE_PROVIDER=browserstack  pytest  (from the repo root)")
+    print(f"  {cfg.app_env_var}={app_url}")
+    print(f"Then run:  MOBILE_PLATFORM={platform}  MOBILE_PROVIDER=browserstack  pytest")
     return 0
 
 

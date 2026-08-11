@@ -10,11 +10,14 @@ configured the same way regardless of which layer it drives.
 """
 
 import os
+import plistlib
 import re
 import subprocess
+import sys
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 from dotenv import load_dotenv
 
@@ -32,6 +35,19 @@ IOS = "ios"
 # Where the mobile session runs.
 LOCAL = "local"
 BROWSERSTACK = "browserstack"
+
+# Which of the two apps in the build dir a session installs.
+#   build     — the release/dev build under test (functional + visual compare)
+#   prototype — the UI/UX reference from the product owners (visual baseline)
+BUILD = "build"
+PROTOTYPE = "prototype"
+
+# How a prototype is recognised among loose files in the build dir. Builds are
+# dropped in by hand and the prototype is replaced whenever a new one arrives,
+# so the two roles cannot be told apart by date — the newest file is sometimes
+# the build and sometimes the prototype, and they are different applications
+# (com.vserv.rajasthanpatrika vs com.nivesh.patrikanews). Naming decides it.
+PROTOTYPE_MARKER = "prototype"
 
 
 def get_mobile_provider() -> str:
@@ -207,23 +223,155 @@ def aapt_path() -> Optional[str]:
     return None
 
 
-def newest_apk(build_dir: str) -> Optional[str]:
-    """Newest .apk in build_dir (relative to the project root), or None."""
+def is_prototype_build(path) -> bool:
+    """
+    Whether a build file is the product owners' prototype rather than a real build.
+
+    Args:
+        path: Path or filename of a build
+
+    Returns:
+        True when the name marks it as the prototype
+    """
+    return PROTOTYPE_MARKER in Path(path).name.lower()
+
+
+def newest_build(
+    build_dir: str,
+    suffixes: List[str],
+    prototypes: bool = False,
+) -> Optional[str]:
+    """
+    Newest build of one role in build_dir (relative to the project root).
+
+    Args:
+        build_dir: Folder to scan
+        suffixes: Extensions that count, e.g. ['.apk']
+        prototypes: False returns the newest *real build*, skipping prototypes;
+            True returns the newest prototype instead
+
+    Returns:
+        Path to the newest matching build, or None
+    """
     root = Path(build_dir)
     if not root.is_absolute():
         root = PROJECT_ROOT / root
     if not root.is_dir():
         return None
-    apks = sorted(root.glob("*.apk"), key=lambda p: p.stat().st_mtime, reverse=True)
-    return str(apks[0]) if apks else None
+    builds = [
+        p for p in root.iterdir()
+        if p.suffix.lower() in suffixes and is_prototype_build(p) == prototypes
+    ]
+    builds.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    return str(builds[0]) if builds else None
 
 
-def resolve_app_path() -> str:
-    """The APK to test: explicit ANDROID_APP_PATH, else the newest in the build dir."""
+def build_suffixes(platform: str) -> List[str]:
+    """
+    The file extensions a build takes on a platform.
+
+    A .app bundle (simulator) is a directory, an .ipa (real device) a zip; both
+    are valid values for the Appium `app` capability.
+    """
+    return [".ipa", ".app"] if platform == IOS else [".apk"]
+
+
+def newest_apk(build_dir: str) -> Optional[str]:
+    """Newest non-prototype .apk in build_dir, or None."""
+    return newest_build(build_dir, [".apk"])
+
+
+def newest_ipa(build_dir: str) -> Optional[str]:
+    """Newest non-prototype iOS build in build_dir, or None."""
+    return newest_build(build_dir, [".ipa", ".app"])
+
+
+def get_app_target() -> str:
+    """
+    Which app a session installs: the build under test, or the prototype.
+
+    Returns:
+        'build' (default) or 'prototype'
+    """
+    target = _get("APP_TARGET", BUILD).lower()
+    return target if target in (BUILD, PROTOTYPE) else BUILD
+
+
+def resolve_build_path(platform: Optional[str] = None) -> str:
+    """
+    The **build under test** for the given (or configured) platform.
+
+    Android: explicit ANDROID_APP_PATH, else the newest .apk in the build dir.
+    iOS:     explicit IOS_APP_PATH, else the newest .ipa/.app in the build dir.
+
+    Prototypes are excluded by name, so dropping a fresh prototype into the
+    build dir can never silently redirect the functional suite at it.
+
+    Args:
+        platform: 'android' or 'ios'; defaults to MOBILE_PLATFORM from .env
+
+    Returns:
+        Path to the build, or '' when there is none (run against the installed app)
+    """
+    if (platform or get_platform()).lower() == IOS:
+        ios = IOSSettings.from_env()
+        return ios.app_path or newest_ipa(ios.build_dir) or ""
     cfg = AndroidSettings.from_env()
-    if cfg.app_path:
-        return cfg.app_path
-    return newest_apk(cfg.build_dir) or ""
+    return cfg.app_path or newest_apk(cfg.build_dir) or ""
+
+
+def resolve_prototype_path(platform: Optional[str] = None) -> str:
+    """
+    The **prototype** for the given (or configured) platform — the UI/UX
+    reference the visual baselines are captured from.
+
+    Looked for in three places, in order:
+      1. PROTOTYPE_APP_PATH, when set explicitly
+      2. the newest build in PROTOTYPE_DIR (`builds/prototype/` by default) —
+         the unambiguous home, where the filename does not matter
+      3. the newest file in the build dir whose name contains 'prototype'
+
+    Args:
+        platform: 'android' or 'ios'; defaults to MOBILE_PLATFORM from .env
+
+    Returns:
+        Path to the prototype, or '' when none is present for this platform
+    """
+    target = (platform or get_platform()).lower()
+    explicit = _get("PROTOTYPE_APP_PATH")
+    if explicit:
+        return explicit
+
+    suffixes = build_suffixes(target)
+    # Anything in the dedicated folder is the prototype, whatever it is called —
+    # which is why that folder is the recommended home for a file replaced often.
+    prototype_dir = _get("PROTOTYPE_DIR", "builds/prototype")
+    for prototypes in (True, False):
+        found = newest_build(prototype_dir, suffixes, prototypes=prototypes)
+        if found:
+            return found
+
+    build_dir = IOSSettings.from_env().build_dir if target == IOS \
+        else AndroidSettings.from_env().build_dir
+    return newest_build(build_dir, suffixes, prototypes=True) or ""
+
+
+def resolve_app_path(platform: Optional[str] = None) -> str:
+    """
+    The app this session installs, honouring APP_TARGET.
+
+    Defaults to the build under test; `APP_TARGET=prototype` selects the
+    prototype instead, which is how a visual baseline is captured from it.
+
+    Args:
+        platform: 'android' or 'ios'; defaults to MOBILE_PLATFORM from .env
+
+    Returns:
+        Path to the app, or '' when there is none for that role
+    """
+    if get_app_target() == PROTOTYPE:
+        return resolve_prototype_path(platform)
+    return resolve_build_path(platform)
 
 
 _BADGING_CACHE: Dict[str, Dict[str, str]] = {}
@@ -255,9 +403,87 @@ def apk_badging(apk_path: str) -> Dict[str, str]:
     return result
 
 
+_IPA_CACHE: Dict[str, Dict[str, str]] = {}
+
+
+def ipa_metadata(app_path: str) -> Dict[str, str]:
+    """
+    Read an iOS build's Info.plist without needing macOS or Xcode.
+
+    An .ipa is a zip holding `Payload/<Name>.app/Info.plist`; a .app is that
+    directory on disk. Both plists are usually in Apple's binary format, which
+    `plistlib` decodes natively — so the bundle id never has to be hand-copied
+    into .env, exactly as the Android side reads it from the APK manifest.
+
+    Args:
+        app_path: Path to a .ipa file or .app bundle
+
+    Returns:
+        {'bundle_id', 'name', 'version', 'build', 'min_os', 'device_only'};
+        empty dict when the build is missing or unreadable
+    """
+    if not app_path:
+        return {}
+    if app_path in _IPA_CACHE:
+        return _IPA_CACHE[app_path]
+
+    path = Path(app_path)
+    plist: Dict = {}
+    try:
+        if path.is_dir():
+            info = path / "Info.plist"
+            if info.is_file():
+                plist = plistlib.loads(info.read_bytes())
+        elif path.is_file():
+            with zipfile.ZipFile(path) as archive:
+                names = [
+                    n for n in archive.namelist()
+                    if n.startswith("Payload/") and n.endswith(".app/Info.plist")
+                    and n.count("/") == 2  # the app's own plist, not a nested framework's
+                ]
+                if names:
+                    plist = plistlib.loads(archive.read(names[0]))
+    except (OSError, zipfile.BadZipFile, plistlib.InvalidFileException, ValueError):
+        plist = {}
+
+    result: Dict[str, str] = {}
+    if plist:
+        # An .ipa built for iPhoneOS is signed for real hardware and will not
+        # install on a simulator — worth surfacing before a session is attempted.
+        platforms = plist.get("CFBundleSupportedPlatforms") or []
+        result = {
+            "bundle_id": plist.get("CFBundleIdentifier", ""),
+            "name": plist.get("CFBundleDisplayName") or plist.get("CFBundleName", ""),
+            "version": plist.get("CFBundleShortVersionString", ""),
+            "build": str(plist.get("CFBundleVersion", "")),
+            "min_os": plist.get("MinimumOSVersion", ""),
+            "device_only": "true" if "iPhoneOS" in platforms else "false",
+        }
+    _IPA_CACHE[app_path] = result
+    return result
+
+
+def effective_bundle_id() -> str:
+    """The bundle id under test: the .ipa's own when testing a build, else the env value."""
+    app = resolve_app_path(IOS)
+    if app:
+        bundle_id = ipa_metadata(app).get("bundle_id")
+        if bundle_id:
+            return bundle_id
+    return IOSSettings.from_env().bundle_id
+
+
 def effective_app_package() -> str:
-    """The package under test: the APK's own when testing an APK, else the env value."""
-    apk = resolve_app_path()
+    """
+    The app id under test for the configured platform.
+
+    Android's package and iOS's bundle id play the same role (identify the app
+    to launch, terminate and foreground-check), so callers that only need "the
+    app under test" use this and stay platform-agnostic.
+    """
+    if get_platform() == IOS:
+        return effective_bundle_id()
+    apk = resolve_app_path(ANDROID)
     if apk:
         pkg = apk_badging(apk).get("package")
         if pkg:
@@ -267,12 +493,23 @@ def effective_app_package() -> str:
 
 def effective_app_activity() -> str:
     """The launch activity: from the APK when testing one, else the env value."""
-    apk = resolve_app_path()
+    apk = resolve_app_path(ANDROID)
     if apk:
         act = apk_badging(apk).get("activity")
         if act:
             return act
     return AndroidSettings.from_env().app_activity
+
+
+def ios_local_supported() -> bool:
+    """
+    Whether an iOS session can run on *this* machine.
+
+    XCUITest drives the device through WebDriverAgent, which Appium builds with
+    Xcode — macOS only. Everywhere else the iOS path runs on cloud devices
+    (MOBILE_PROVIDER=browserstack).
+    """
+    return sys.platform == "darwin"
 
 
 # ---------------------------------------------------------------------- #
@@ -408,37 +645,66 @@ class BrowserStackSettings:
     BrowserStack App Automate settings for running the mobile suite on cloud
     devices instead of a local one. The app is uploaded once (see
     scripts/upload_browserstack.py) and referenced by its bs://<hash> URL.
+
+    App, device and OS version are per-platform: the Android build and the iOS
+    build are different uploads and run on different hardware, so `_IOS`-suffixed
+    variables select the iOS run and the unsuffixed ones the Android run. The
+    credentials and the project/build names are shared, so both platforms' runs
+    group under one build in the dashboard.
     """
 
     username: str
     access_key: str
     app: str          # bs://<hash> (uploaded build) — the app under test
-    device: str       # e.g. "Google Pixel 7"
-    os_version: str   # e.g. "13.0"
+    device: str       # e.g. "Google Pixel 7" / "iPhone 14"
+    os_version: str   # e.g. "13.0" / "16"
     project: str
     build: str
+    platform: str     # which platform this instance was resolved for
 
     HUB_URL = "https://hub-cloud.browserstack.com/wd/hub"
     UPLOAD_URL = "https://api-cloud.browserstack.com/app-automate/upload"
     DEVICES_URL = "https://api-cloud.browserstack.com/app-automate/devices.json"
 
     @classmethod
-    def from_env(cls) -> "BrowserStackSettings":
-        """Build BrowserStack settings from the environment."""
+    def from_env(cls, platform: Optional[str] = None) -> "BrowserStackSettings":
+        """
+        Build BrowserStack settings for a platform.
+
+        Args:
+            platform: 'android' or 'ios'; defaults to MOBILE_PLATFORM from .env
+
+        Returns:
+            Populated BrowserStackSettings instance
+        """
+        target = (platform or get_platform()).lower()
+        suffix = "_IOS" if target == IOS else ""
         return cls(
             username=_get("BROWSERSTACK_USERNAME"),
             access_key=_get("BROWSERSTACK_ACCESS_KEY"),
-            app=_get("BROWSERSTACK_APP"),
-            device=_get("BROWSERSTACK_DEVICE", "Google Pixel 7"),
-            os_version=_get("BROWSERSTACK_OS_VERSION", "13.0"),
+            app=_get(f"BROWSERSTACK_APP{suffix}"),
+            device=_get(
+                f"BROWSERSTACK_DEVICE{suffix}",
+                "iPhone 14" if target == IOS else "Google Pixel 7",
+            ),
+            os_version=_get(
+                f"BROWSERSTACK_OS_VERSION{suffix}",
+                "16" if target == IOS else "13.0",
+            ),
             project=_get("BROWSERSTACK_PROJECT", "Patrika Mobile"),
             build=_get("BROWSERSTACK_BUILD", "patrika-2.0"),
+            platform=target,
         )
 
     @property
     def is_configured(self) -> bool:
         """Whether credentials are present."""
         return bool(self.username and self.access_key)
+
+    @property
+    def app_env_var(self) -> str:
+        """The .env variable this platform's uploaded app URL belongs in."""
+        return "BROWSERSTACK_APP_IOS" if self.platform == IOS else "BROWSERSTACK_APP"
 
 
 @dataclass(frozen=True)
@@ -534,9 +800,13 @@ class IOSSettings:
     platform_version: str
     bundle_id: str
     app_path: str
+    build_dir: str
     no_reset: bool
+    full_reset: bool
+    auto_accept_alerts: bool
     new_command_timeout: int
     element_timeout: int
+    wda_launch_timeout: int
 
     @classmethod
     def from_env(cls) -> "IOSSettings":
@@ -547,14 +817,25 @@ class IOSSettings:
             Populated IOSSettings instance
         """
         return cls(
-            device_name=_get("IOS_DEVICE_NAME", "iPhone 15"),
+            device_name=_get("IOS_DEVICE_NAME", "iPhone 14"),
             udid=_get("IOS_UDID"),
-            platform_version=_get("IOS_PLATFORM_VERSION", "17.0"),
-            bundle_id=_get("IOS_BUNDLE_ID", "com.rajasthanpatrika.patrika"),
+            platform_version=_get("IOS_PLATFORM_VERSION", "16"),
+            # The bundle id of the build in builds/ — read from its Info.plist
+            # when one is present, so this is only the fallback.
+            bundle_id=_get("IOS_BUNDLE_ID", "com.patrika.mobileapp"),
             app_path=_get("IOS_APP_PATH"),
+            # Folder scanned for the newest .ipa/.app when IOS_APP_PATH is blank.
+            build_dir=_get("IOS_BUILD_DIR", "builds"),
             no_reset=_get_bool("IOS_NO_RESET", True),
+            full_reset=_get_bool("IOS_FULL_RESET", False),
+            # iOS prompts for notifications/tracking on first launch; left
+            # unanswered they cover the feed exactly as an ad interstitial does.
+            auto_accept_alerts=_get_bool("IOS_AUTO_ACCEPT_ALERTS", True),
             new_command_timeout=_get_int("MOBILE_NEW_COMMAND_TIMEOUT", 120),
             element_timeout=_get_int("MOBILE_ELEMENT_TIMEOUT", 20),
+            # Appium builds and installs WebDriverAgent on first run; 120s is
+            # comfortable on a warm machine, tight on a cold cloud device.
+            wda_launch_timeout=_get_int("IOS_WDA_LAUNCH_TIMEOUT", 180),
         )
 
 

@@ -10,6 +10,12 @@ exposes no resource-ids to locate by.
 The tab and nav labels asserted below are the app's own Hindi strings. They are
 hardcoded on purpose: they are the product's user-visible contract, and a build
 that renamed or dropped one should fail here rather than pass a shape-only check.
+
+Every test here is platform-neutral: the screen object resolves the right
+locator and the right label attribute per platform, so the same assertions hold
+for the Android APK and the iOS IPA. That is the point of running them on both —
+the two builds are one React Native codebase, and a check that only passes on
+Android says nothing about whether the iOS build shipped the same product.
 """
 
 import pytest
@@ -34,9 +40,8 @@ class TestHomeScreen:
         """
         Verify the app reaches the foreground after launch.
         """
-        expected = effective_app_package()
-        actual = home_screen.get_current_package()
-        assert actual == expected, f"Expected {expected!r} in the foreground, got {actual!r}"
+        app_id = effective_app_package()
+        assert home_screen.is_app_foreground(app_id), f"{app_id!r} is not the app on screen"
 
     @pytest.mark.smoke
     @pytest.mark.critical

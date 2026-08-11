@@ -31,9 +31,14 @@ node_modules/
 dist/
 build/
 
-# Mobile app builds fetched from Diawi (never commit binaries; keep the folder)
+# Mobile app builds, placed by hand or fetched from Diawi (never commit
+# binaries; keep the folders, so a fresh clone shows where each build goes —
+# builds/ for the app under test, builds/prototype/ for the UI/UX reference).
 builds/*
 !builds/README.md
+!builds/prototype/
+builds/prototype/*
+!builds/prototype/README.md
 *.apk
 *.ipa
 

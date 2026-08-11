@@ -13,6 +13,7 @@ vocabulary does not.
 import os
 from typing import List, Optional, Tuple
 
+from appium.webdriver.applicationstate import ApplicationState
 from appium.webdriver.common.appiumby import AppiumBy
 from appium.webdriver.webdriver import WebDriver
 from appium.webdriver.webelement import WebElement
@@ -54,6 +55,32 @@ def platform_locator(android: Locator, ios: Locator) -> Locator:
         The locator for the configured platform
     """
     return android if get_platform() == ANDROID else ios
+
+
+# The attributes carrying an element's accessible label, in priority order.
+# Android exposes one (`content-desc`); XCUITest exposes `name` (the
+# accessibility identifier, falling back to the label) and `label` (what the
+# user hears), and which of the two is populated depends on how the React
+# Native view set its accessibility props — so both are tried.
+_LABEL_ATTRIBUTES = {
+    "android": ("content-desc",),
+    "ios": ("name", "label"),
+}
+
+
+def label_attributes() -> Tuple[str, ...]:
+    """
+    Return the attribute names holding an element's accessible label.
+
+    The Patrika app is React Native on both platforms and labels almost
+    everything through accessibility rather than through text, so screen objects
+    read labels rather than text — but the attribute's *name* differs per
+    platform. Reading through this keeps one screen object serving both.
+
+    Returns:
+        Attribute names to try, in order
+    """
+    return _LABEL_ATTRIBUTES["android" if get_platform() == ANDROID else "ios"]
 
 
 class BaseScreen:
@@ -260,6 +287,55 @@ class BaseScreen:
                 values.append(value)
         return values
 
+    def get_all_labels(self, locator: Locator) -> List[str]:
+        """
+        Get the accessible label of every element matching a locator.
+
+        The platform-agnostic form of `get_all_attributes(locator,
+        'content-desc')`: it reads `content-desc` on Android and `name`/`label`
+        on iOS, so a screen object's content methods work unchanged on both.
+
+        Args:
+            locator: (strategy, value) tuple
+
+        Returns:
+            List of non-empty labels, in document order
+        """
+        attributes = label_attributes()
+        labels = []
+        for element in self.find_all(locator):
+            for attribute in attributes:
+                try:
+                    value = (element.get_attribute(attribute) or "").strip()
+                except StaleElementReferenceException:
+                    break
+                except WebDriverException:
+                    continue
+                # uiautomator2 reports an unset attribute as the string "null".
+                if value and value != "null":
+                    labels.append(value)
+                    break
+        return labels
+
+    def get_label(self, element: WebElement) -> str:
+        """
+        Get one element's accessible label, whichever attribute carries it.
+
+        Args:
+            element: The element to read
+
+        Returns:
+            The label, or an empty string when the element carries none
+        """
+        for attribute in label_attributes():
+            try:
+                value = (element.get_attribute(attribute) or "").strip()
+            except (StaleElementReferenceException, WebDriverException):
+                return ""
+            if value and value != "null":
+                return value
+        return ""
+
     def get_attribute(self, locator: Locator, attribute: str) -> Optional[str]:
         """
         Get an attribute value from an element.
@@ -394,8 +470,24 @@ class BaseScreen:
     # App & device level
     # ------------------------------------------------------------------ #
     def go_back(self) -> None:
-        """Navigate back (Android hardware back button; back gesture on iOS)."""
-        self.driver.back()
+        """
+        Navigate back one screen.
+
+        Android has a hardware back button, so `driver.back()` is exact. iOS has
+        none: XCUITest maps the same call to the navigation bar's back button,
+        which a custom header may not expose — hence the swipe-from-left-edge
+        fallback, the gesture a user would actually make.
+        """
+        try:
+            self.driver.back()
+            return
+        except WebDriverException:
+            if get_platform() == ANDROID:
+                raise
+
+        size = self.driver.get_window_size()
+        width, height = size["width"], size["height"]
+        self.swipe(1, height // 2, int(width * 0.6), height // 2, duration_ms=300)
 
     def hide_keyboard(self) -> None:
         """Dismiss the on-screen keyboard, ignoring the error when none is shown."""
@@ -427,6 +519,28 @@ class BaseScreen:
             return self.driver.current_package or ""
         except WebDriverException:
             return ""
+
+    def is_app_foreground(self, app_id: str) -> bool:
+        """
+        Check whether an app is the one on screen, on either platform.
+
+        `current_package` answers this on Android but returns nothing under
+        XCUITest, so the check goes through `query_app_state`, which both
+        drivers implement and which reports the same states for a package id and
+        a bundle id alike.
+
+        Args:
+            app_id: Android package name or iOS bundle id
+
+        Returns:
+            True when the app is running in the foreground
+        """
+        if not app_id:
+            return False
+        try:
+            return self.driver.query_app_state(app_id) == ApplicationState.RUNNING_IN_FOREGROUND
+        except WebDriverException:
+            return False
 
     def get_page_source(self) -> str:
         """

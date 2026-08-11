@@ -4,18 +4,23 @@ Fetch a build from Diawi into the builds/ folder for the mobile suite to run on.
 
 Diawi's public API is upload-only — there is no "list/download latest" endpoint —
 so the unit of automation is a single build's share link. Point this at the link
-the developer shared (or a direct .apk URL) and it downloads the APK.
+the developer shared (or a direct URL) and it downloads the build. Both platforms
+are handled: Diawi hosts `.apk` and `.ipa` alike, and the extension decides which
+platform the downloaded file serves.
 
     python scripts/fetch_diawi.py https://i.diawi.com/AbC123
     python scripts/fetch_diawi.py AbC123 --password s3cret
-    python scripts/fetch_diawi.py --url https://.../app-release.apk   # direct link
+    python scripts/fetch_diawi.py --url https://.../app-release.ipa   # direct link
 
-The newest .apk in builds/ is what the suite runs (see ANDROID_BUILD_DIR), so a
-fetch followed by `run_all.py` / the mobile suite tests that build.
+The newest **non-prototype** build of the platform under test is what the suite
+runs, so a fetch followed by `run_all.py` / the mobile suite tests that build.
+Keep 'prototype' out of the filename for a real build — that word is what marks
+the product owners' reference build, which the functional suite deliberately
+ignores (see builds/README.md).
 
-NOTE: Diawi's Android download page is undocumented and may change. If link
-resolution fails, pass the direct .apk URL with --url, or share a real Diawi
-link so the resolver can be finalised against it.
+NOTE: Diawi's download page is undocumented and may change. If link resolution
+fails, pass the direct URL with --url, or share a real Diawi link so the
+resolver can be finalised against it.
 """
 
 import argparse
@@ -26,6 +31,10 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from config.settings import PROTOTYPE_MARKER  # noqa: E402
+
 BUILDS = ROOT / "builds"
 # A desktop-ish Android UA: Diawi serves the APK path to Android clients.
 UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36"
@@ -43,10 +52,10 @@ def _get(url: str, timeout: int = 60) -> bytes:
         return r.read()
 
 
-def resolve_diawi_apk_url(link: str, password: str = "") -> str:
+def resolve_diawi_build_url(link: str, password: str = "") -> str:
     """
-    Best-effort: turn a Diawi link/hash into a direct .apk URL by reading the
-    install page and pulling out the first .apk it references.
+    Best-effort: turn a Diawi link/hash into a direct build URL by reading the
+    install page and pulling out the first .apk or .ipa it references.
     """
     build_hash = _hash_from(link)
     page_url = f"https://i.diawi.com/{build_hash}"
@@ -57,13 +66,26 @@ def resolve_diawi_apk_url(link: str, password: str = "") -> str:
     except Exception as exc:  # noqa: BLE001
         raise SystemExit(f"Could not open Diawi page {page_url}: {exc}")
 
-    # Look for an explicit .apk URL anywhere in the page.
-    apk = re.search(r"https?://[^\"'<> ]+\.apk[^\"'<> ]*", html)
-    if apk:
-        return apk.group(0)
+    # Look for an explicit build URL anywhere in the page. An iOS page may only
+    # carry the itms-services manifest, whose .plist points at the .ipa — so
+    # that is the second thing tried.
+    build = re.search(r"https?://[^\"'<> ]+\.(?:apk|ipa)[^\"'<> ]*", html)
+    if build:
+        return build.group(0)
+
+    manifest = re.search(r"https?://[^\"'<> ]+\.plist[^\"'<> ]*", html)
+    if manifest:
+        try:
+            plist = _get(urllib.parse.unquote(manifest.group(0))).decode("utf-8", "replace")
+        except Exception:  # noqa: BLE001 - fall through to the error below
+            plist = ""
+        ipa = re.search(r"https?://[^\"'<> ]+\.ipa[^\"'<> ]*", plist)
+        if ipa:
+            return ipa.group(0)
+
     raise SystemExit(
-        f"No .apk URL found on {page_url}. The link may be password-protected, "
-        "expired, or Diawi's page format changed. Pass the direct .apk URL with "
+        f"No .apk/.ipa URL found on {page_url}. The link may be password-protected, "
+        "expired, or Diawi's page format changed. Pass the direct URL with "
         "--url, or share the link so the resolver can be finalised."
     )
 
@@ -92,9 +114,9 @@ def download(url: str, dest: Path) -> Path:
 def main() -> int:
     p = argparse.ArgumentParser(description="Fetch a Diawi build into builds/.")
     p.add_argument("link", nargs="?", help="Diawi share link or hash")
-    p.add_argument("--url", help="Direct .apk URL (skips Diawi link resolution)")
+    p.add_argument("--url", help="Direct .apk/.ipa URL (skips Diawi link resolution)")
     p.add_argument("--password", default="", help="Password for a protected Diawi link")
-    p.add_argument("--out", help="Output filename (default: builds/<hash>.apk)")
+    p.add_argument("--out", help="Output filename (default: builds/<hash>.<ext>)")
     args = p.parse_args()
 
     if not args.link and not args.url:
@@ -102,16 +124,30 @@ def main() -> int:
 
     if args.url:
         url = args.url
-        name = args.out or Path(urllib.parse.urlparse(url).path).name or "app.apk"
     else:
-        url = resolve_diawi_apk_url(args.link, args.password)
-        name = args.out or f"{_hash_from(args.link)}.apk"
+        url = resolve_diawi_build_url(args.link, args.password)
 
-    if not name.endswith(".apk"):
-        name += ".apk"
+    # The extension is what tells the framework which platform the build serves,
+    # so it is taken from the resolved URL rather than assumed.
+    suffix = Path(urllib.parse.urlparse(url).path).suffix.lower()
+    if suffix not in (".apk", ".ipa"):
+        suffix = ".apk"
+
+    name = args.out or Path(urllib.parse.urlparse(url).path).name
+    if not args.url and not args.out:
+        name = f"{_hash_from(args.link)}{suffix}"
+    if not name.lower().endswith((".apk", ".ipa")):
+        name += suffix
+
+    if PROTOTYPE_MARKER in name.lower():
+        print(f"NOTE: {name!r} contains '{PROTOTYPE_MARKER}', so the framework will treat it "
+              "as the product owners' reference build, not as the build under test.")
+
     dest = download(url, BUILDS / name)
-    print(f"\nDone. The mobile suite will run against the newest APK in {BUILDS}.")
+    platform = "ios" if dest.suffix.lower() == ".ipa" else "android"
+    print(f"\nDone. The mobile suite runs this as the newest {platform} build in {BUILDS}.")
     print(f"Saved: {dest}")
+    print(f"Run it with:  $env:MOBILE_PLATFORM=\"{platform}\"")
     return 0
 
 

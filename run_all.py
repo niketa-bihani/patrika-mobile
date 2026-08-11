@@ -12,6 +12,11 @@ alter that. It then rolls the three results into one dashboard at
     .venv\\Scripts\\python.exe run_all.py --open          # open the dashboard after
     .venv\\Scripts\\python.exe run_all.py -- -m smoke     # pass args to each pytest
 
+The mobile layer can run once per platform, giving the dashboard an Android card
+and an iOS card for the two builds of the same app:
+
+    .venv\\Scripts\\python.exe run_all.py --mobile-platform android ios
+
 Counts come from a JUnit XML written per run via a command-line `--junitxml`
 (never persisted in any pytest.ini), so the existing HTML reports are untouched.
 """
@@ -29,19 +34,41 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from dotenv import load_dotenv
+
+# The layer descriptions below read MOBILE_PLATFORM/MOBILE_PROVIDER, which live
+# in the root .env like every other setting. Shell values still win.
+load_dotenv()
+
 ROOT = Path(__file__).resolve().parent
 INDEX_PATH = ROOT / "reports" / "index.html"
 
-# Each layer: where it runs, and where its own HTML report lands.
-LAYERS: List[Dict] = [
-    {
+
+def _mobile_layer(platform: str) -> Dict:
+    """
+    Describe one mobile run: which platform, and where its artefacts land.
+
+    The mobile layer is the only one that can run twice in a dashboard — the
+    Android APK and the iOS IPA are two builds of one product, and comparing
+    their results side by side is the point of testing both.
+    """
+    engine = "XCUITest" if platform == "ios" else "uiautomator2"
+    provider = (os.getenv("MOBILE_PROVIDER") or "local").strip().lower()
+    where = " · BrowserStack" if provider == "browserstack" else " · local device"
+    return {
         "key": "mobile",
-        "name": "Mobile",
-        "tool": "Appium · uiautomator2",
+        "name": f"Mobile ({'iOS' if platform == 'ios' else 'Android'})",
+        "tool": f"Appium · {engine}{where}",
         "cwd": ROOT,
-        "report": ROOT / "reports" / "mobile-report.html",
-        "junit": ROOT / "reports" / "junit.xml",
-    },
+        # Matches the per-platform name conftest.py gives the report.
+        "report": ROOT / "reports" / f"mobile-report-{platform}.html",
+        "junit": ROOT / "reports" / f"junit-{platform}.xml",
+        "env": {"MOBILE_PLATFORM": platform},
+    }
+
+
+# The non-mobile layers: where each runs, and where its own HTML report lands.
+LAYERS: List[Dict] = [
     {
         "key": "web",
         "name": "Web",
@@ -119,8 +146,14 @@ def run_layer(layer: Dict, extra_args: List[str]) -> Result:
     print(f"\n{'=' * 70}\n▶ {layer['name']} layer  ({layer['tool']})\n  {' '.join(cmd)}\n{'=' * 70}",
           flush=True)  # flush so this header precedes the child's inherited stdout
 
+    # A layer may pin part of its environment (the mobile layer pins the
+    # platform, so both can run in one dashboard from one .env).
+    env = None
+    if layer.get("env"):
+        env = {**os.environ, **layer["env"]}
+
     start = time.perf_counter()
-    completed = subprocess.run(cmd, cwd=layer["cwd"])
+    completed = subprocess.run(cmd, cwd=layer["cwd"], env=env)
     res.duration = time.perf_counter() - start
     res.returncode = completed.returncode
 
@@ -273,14 +306,21 @@ def write_dashboard(results: List[Result], started_at: str, total_duration: floa
 # --------------------------------------------------------------------------- #
 def main() -> int:
     parser = argparse.ArgumentParser(description="Run all framework layers and build a combined report.")
-    parser.add_argument("--only", nargs="+", choices=[l["key"] for l in LAYERS],
+    parser.add_argument("--only", nargs="+", choices=["mobile", "web", "api"],
                         help="Run only these layers (default: all).")
+    parser.add_argument("--mobile-platform", nargs="+", choices=["android", "ios"],
+                        help="Which mobile platform(s) to run (default: MOBILE_PLATFORM from .env). "
+                             "Give both to put an Android and an iOS card on one dashboard.")
     parser.add_argument("--open", action="store_true", help="Open the dashboard when done.")
     parser.add_argument("pytest_args", nargs="*",
                         help="Extra args passed to each pytest (put them after `--`).")
     args = parser.parse_args()
 
-    selected = [l for l in LAYERS if not args.only or l["key"] in args.only]
+    platforms = args.mobile_platform or [
+        (os.getenv("MOBILE_PLATFORM") or "android").strip().lower()
+    ]
+    all_layers = [_mobile_layer(p) for p in platforms] + LAYERS
+    selected = [l for l in all_layers if not args.only or l["key"] in args.only]
     started_at = datetime.now().strftime("%Y-%m-%d %H:%M")
 
     overall_start = time.perf_counter()

@@ -18,6 +18,16 @@ Two consequences worth knowing before editing these locators:
   the horizontal section pager, and the ScrollView holding the vertical feed.
   FEED names the ScrollView specifically; a bare `//*[@scrollable='true']`
   matches the pager first and silently scrolls the wrong axis.
+
+The iOS build (`builds/PatrikaNews.ipa`, `com.patrika.mobileapp`) is the same
+React Native codebase, so the shape of the screen matches: labels live in
+accessibility, not in text. The XCUITest locators below are written against the
+standard element types that shape produces, and the content methods read labels
+through `get_all_labels`, which resolves `content-desc` on Android and
+`name`/`label` on iOS. **They have not yet been confirmed against a running iOS
+session** — the header locators in particular guess at accessibility ids. Run
+`pytest tests/test_locator_discovery.py -s` against an iOS device and replace
+any that miss; the discovery helper prints the live hierarchy for exactly this.
 """
 
 from typing import List
@@ -179,9 +189,9 @@ class HomeScreen(BaseScreen):
         Verify the Patrika app (not a browser or launcher) is in the foreground.
 
         Returns:
-            True when the foreground package matches the app under test
+            True when the app under test is the one on screen
         """
-        return self.get_current_package() == effective_app_package()
+        return self.is_app_foreground(effective_app_package())
 
     # ------------------------------------------------------------------ #
     # Feed content
@@ -190,14 +200,14 @@ class HomeScreen(BaseScreen):
         """
         Return the headlines currently rendered in the feed.
 
-        Read from each card's content-desc, which holds the full headline. The
-        TextViews inside a card would need filtering — they also carry category
-        chips and relative timestamps.
+        Read from each card's accessible label, which holds the full headline.
+        The text nodes inside a card would need filtering — they also carry
+        category chips and relative timestamps.
 
         Returns:
             List of headline strings, in feed order
         """
-        return self.get_all_attributes(self.ARTICLE_CARDS, "content-desc")
+        return self.get_all_labels(self.ARTICLE_CARDS)
 
     def get_headline_count(self) -> int:
         """
@@ -233,7 +243,7 @@ class HomeScreen(BaseScreen):
         cards = self.find_all(self.ARTICLE_CARDS)
         if index >= len(cards):
             raise IndexError(f"Requested card {index} but only {len(cards)} are rendered")
-        headline = (cards[index].get_attribute("content-desc") or "").strip()
+        headline = self.get_label(cards[index])
         cards[index].click()
         return headline
 
@@ -261,7 +271,7 @@ class HomeScreen(BaseScreen):
         Returns:
             Tab labels, e.g. ['ताजा खबरें', 'आपके लिए', 'मेरा शहर']
         """
-        return self.get_all_attributes(self.SECTION_TABS, "content-desc")
+        return self.get_all_labels(self.SECTION_TABS)
 
     def open_section(self, name: str) -> bool:
         """
@@ -290,7 +300,7 @@ class HomeScreen(BaseScreen):
         """
         if not self.is_present(self.BOTTOM_NAV):
             return []
-        return self.get_all_attributes(self.BOTTOM_NAV_ITEMS, "content-desc")
+        return self.get_all_labels(self.BOTTOM_NAV_ITEMS)
 
     def open_bottom_nav(self, name: str) -> bool:
         """
@@ -361,6 +371,11 @@ class HomeScreen(BaseScreen):
             return True
         if not self.scroll_to_text(name):
             return False
-        locator = (AppiumBy.XPATH, f'//*[@text="{name}" or @content-desc="{name}"]')
+        # The attributes a label can live in differ by platform: text/content-desc
+        # under uiautomator2, name/label under XCUITest.
+        locator = platform_locator(
+            android=(AppiumBy.XPATH, f'//*[@text="{name}" or @content-desc="{name}"]'),
+            ios=(AppiumBy.XPATH, f'//*[@name="{name}" or @label="{name}"]'),
+        )
         self.click(locator)
         return True
