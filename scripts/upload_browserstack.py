@@ -31,10 +31,13 @@ sys.path.insert(0, str(ROOT))
 
 from config.settings import (  # noqa: E402
     IOS,
+    PROTOTYPE,
     BrowserStackSettings,
+    get_app_target,
     get_platform,
     ipa_metadata,
-    resolve_app_path,
+    resolve_build_path,
+    resolve_prototype_path,
 )
 
 
@@ -84,20 +87,26 @@ def main() -> int:
     parser.add_argument("path", nargs="?", help="Build to upload (default: the platform's build)")
     parser.add_argument("--platform", choices=["android", "ios"],
                         help="Which platform's build to upload (default: MOBILE_PLATFORM)")
+    parser.add_argument("--target", choices=["build", "prototype"],
+                        help="Which app role to upload (default: APP_TARGET). The prototype "
+                             "goes in its own variable so both stay available on the account.")
     args = parser.parse_args()
 
     platform = args.platform or get_platform()
-    cfg = BrowserStackSettings.from_env(platform)
+    role = args.target or get_app_target()
+    cfg = BrowserStackSettings.from_env(platform, role)
     if not cfg.is_configured:
         raise SystemExit("Set BROWSERSTACK_USERNAME and BROWSERSTACK_ACCESS_KEY in .env first.")
 
-    build = Path(args.path) if args.path else Path(resolve_app_path(platform))
+    resolver = resolve_prototype_path if role == PROTOTYPE else resolve_build_path
+    build = Path(args.path) if args.path else Path(resolver(platform))
     # A .app bundle is a directory, so exists() rather than is_file(); the
     # uploader below needs a single file, which is what an .ipa/.apk is.
     if not str(build) or not build.is_file():
         wanted = ".ipa" if platform == IOS else ".apk"
+        where = "builds/prototype/" if role == PROTOTYPE else "builds/"
         raise SystemExit(
-            f"No {platform} build to upload ({build}). Put a {wanted} in builds/ or pass a path."
+            f"No {platform} {role} to upload ({build}). Put a {wanted} in {where} or pass a path."
         )
 
     if build.suffix.lower() == ".ipa":
@@ -110,7 +119,8 @@ def main() -> int:
     print(f"\nUploaded. app_url = {app_url}")
     print("Set this in .env:")
     print(f"  {cfg.app_env_var}={app_url}")
-    print(f"Then run:  MOBILE_PLATFORM={platform}  MOBILE_PROVIDER=browserstack  pytest")
+    print(f"Then run:  MOBILE_PLATFORM={platform}  APP_TARGET={role}  "
+          f"MOBILE_PROVIDER=browserstack  pytest")
     return 0
 
 

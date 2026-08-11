@@ -117,14 +117,34 @@ def build_browserstack_options(
     target = (platform or get_platform()).lower()
     cfg = BrowserStackSettings.from_env(target)
 
+    # The behavioural capabilities are the same ones a local session gets: a
+    # cloud device is still a real device that shows the same permission
+    # dialogs and takes the same time to start. Sending only identity and
+    # credentials cost a full iOS run — without autoAcceptAlerts the app sat
+    # behind "Would Like to Send You Notifications" and every test failed on a
+    # blocked screen.
     if target == IOS:
+        ios = IOSSettings.from_env()
         options = XCUITestOptions()
         options.platform_name = "iOS"
         options.automation_name = "XCUITest"
+        options.no_reset = ios.no_reset
+        options.full_reset = ios.full_reset
+        options.auto_accept_alerts = ios.auto_accept_alerts
+        options.new_command_timeout = ios.new_command_timeout
+        options.set_capability("wdaLaunchTimeout", ios.wda_launch_timeout * 1000)
+        options.set_capability("appLaunchTimeout", 120000)
     else:
+        android = AndroidSettings.from_env()
         options = UiAutomator2Options()
         options.platform_name = "Android"
         options.automation_name = "UiAutomator2"
+        options.no_reset = android.no_reset
+        options.full_reset = android.full_reset
+        options.auto_grant_permissions = android.auto_grant_permissions
+        options.new_command_timeout = android.new_command_timeout
+        options.set_capability("appWaitDuration", 60000)
+        options.set_capability("uiautomator2ServerLaunchTimeout", 90000)
 
     options.device_name = cfg.device
     options.platform_version = cfg.os_version

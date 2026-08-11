@@ -135,6 +135,22 @@ with an `_IOS` suffix for iOS — because the `.apk` and the `.ipa` are separate
 uploads running on different hardware. Credentials and the project/build names
 are shared, so both platforms' sessions group under one build in the dashboard.
 
+The **app** also varies by [`APP_TARGET`](#builds-prototype-vs-build-under-test),
+so the role means the same thing in the cloud as locally: `APP_TARGET=prototype`
+installs `BROWSERSTACK_APP_PROTOTYPE`. Upload each role once —
+
+```powershell
+.venv\Scripts\python.exe scripts\upload_browserstack.py --platform android --target prototype
+```
+
+— and note the device deliberately does *not* vary by role, so a baseline
+captured from the prototype and the diff taken from the build land on the same
+screen. That makes cloud the more reliable place to capture visual baselines.
+
+A cloud session gets the same behavioural capabilities as a local one
+(`autoAcceptAlerts`, `autoGrantPermissions`, reset flags, launch timeouts) — a
+cloud device is still a real device that shows the same permission dialogs.
+
 ### iOS
 
 The iOS build is `builds/PatrikaNews.ipa` (`com.patrika.mobileapp`, min iOS

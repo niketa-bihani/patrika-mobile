@@ -18,6 +18,7 @@ from appium.webdriver.common.appiumby import AppiumBy
 from appium.webdriver.webdriver import WebDriver
 from appium.webdriver.webelement import WebElement
 from selenium.common.exceptions import (
+    NoAlertPresentException,
     NoSuchElementException,
     StaleElementReferenceException,
     TimeoutException,
@@ -519,6 +520,33 @@ class BaseScreen:
             return self.driver.current_package or ""
         except WebDriverException:
             return ""
+
+    def dismiss_system_alerts(self, max_alerts: int = 3) -> int:
+        """
+        Accept any OS permission dialogs standing in front of the app.
+
+        iOS asks for notifications (and often tracking) on first launch, and the
+        dialog is presented by SpringBoard rather than by the app — so it covers
+        the whole screen and every locator misses while it is up. The
+        `autoAcceptAlerts` capability is supposed to handle this but does not
+        cover SpringBoard alerts reliably, which cost a full cloud run: the app
+        launched, the dialog appeared, and all five feed tests failed against a
+        blocked screen. Accepting explicitly makes the suite independent of it.
+
+        Args:
+            max_alerts: How many stacked dialogs to clear
+
+        Returns:
+            Number of dialogs accepted
+        """
+        accepted = 0
+        for _ in range(max_alerts):
+            try:
+                self.driver.switch_to.alert.accept()
+                accepted += 1
+            except (NoAlertPresentException, WebDriverException):
+                break
+        return accepted
 
     def is_app_foreground(self, app_id: str) -> bool:
         """

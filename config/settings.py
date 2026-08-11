@@ -651,6 +651,13 @@ class BrowserStackSettings:
     variables select the iOS run and the unsuffixed ones the Android run. The
     credentials and the project/build names are shared, so both platforms' runs
     group under one build in the dashboard.
+
+    The **app** additionally varies by APP_TARGET, so `APP_TARGET=prototype`
+    means the same thing on a cloud device as it does locally: a `_PROTOTYPE`
+    variable holds that platform's uploaded reference build. Device and OS
+    version deliberately do *not* vary by role — a visual baseline is only
+    comparable to a diff taken on identical hardware, so both roles run on the
+    device the platform's variables name.
     """
 
     username: str
@@ -661,28 +668,35 @@ class BrowserStackSettings:
     project: str
     build: str
     platform: str     # which platform this instance was resolved for
+    role: str         # which app role this instance was resolved for
 
     HUB_URL = "https://hub-cloud.browserstack.com/wd/hub"
     UPLOAD_URL = "https://api-cloud.browserstack.com/app-automate/upload"
     DEVICES_URL = "https://api-cloud.browserstack.com/app-automate/devices.json"
 
     @classmethod
-    def from_env(cls, platform: Optional[str] = None) -> "BrowserStackSettings":
+    def from_env(
+        cls,
+        platform: Optional[str] = None,
+        role: Optional[str] = None,
+    ) -> "BrowserStackSettings":
         """
-        Build BrowserStack settings for a platform.
+        Build BrowserStack settings for a platform and app role.
 
         Args:
             platform: 'android' or 'ios'; defaults to MOBILE_PLATFORM from .env
+            role: 'build' or 'prototype'; defaults to APP_TARGET from .env
 
         Returns:
             Populated BrowserStackSettings instance
         """
         target = (platform or get_platform()).lower()
+        app_role = (role or get_app_target()).lower()
         suffix = "_IOS" if target == IOS else ""
         return cls(
             username=_get("BROWSERSTACK_USERNAME"),
             access_key=_get("BROWSERSTACK_ACCESS_KEY"),
-            app=_get(f"BROWSERSTACK_APP{suffix}"),
+            app=_get(cls._app_var(target, app_role)),
             device=_get(
                 f"BROWSERSTACK_DEVICE{suffix}",
                 "iPhone 14" if target == IOS else "Google Pixel 7",
@@ -694,7 +708,18 @@ class BrowserStackSettings:
             project=_get("BROWSERSTACK_PROJECT", "Patrika Mobile"),
             build=_get("BROWSERSTACK_BUILD", "patrika-2.0"),
             platform=target,
+            role=app_role,
         )
+
+    @staticmethod
+    def _app_var(platform: str, role: str) -> str:
+        """The .env variable holding the uploaded app for a platform and role."""
+        name = "BROWSERSTACK_APP"
+        if platform == IOS:
+            name += "_IOS"
+        if role == PROTOTYPE:
+            name += "_PROTOTYPE"
+        return name
 
     @property
     def is_configured(self) -> bool:
@@ -703,8 +728,8 @@ class BrowserStackSettings:
 
     @property
     def app_env_var(self) -> str:
-        """The .env variable this platform's uploaded app URL belongs in."""
-        return "BROWSERSTACK_APP_IOS" if self.platform == IOS else "BROWSERSTACK_APP"
+        """The .env variable this platform's and role's uploaded app URL belongs in."""
+        return self._app_var(self.platform, self.role)
 
 
 @dataclass(frozen=True)

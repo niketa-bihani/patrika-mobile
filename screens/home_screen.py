@@ -160,11 +160,23 @@ class HomeScreen(BaseScreen):
         Returns:
             True when at least one story card has rendered
         """
-        return self.is_visible(self.ARTICLE_CARDS, timeout=timeout)
+        if self.is_visible(self.ARTICLE_CARDS, timeout=timeout):
+            return True
+        # A permission dialog can appear a beat *after* launch, i.e. after the
+        # fixture already dismissed what was on screen. Clear it and re-check
+        # before reporting the feed as never loading.
+        if self.dismiss_system_alerts():
+            return self.is_visible(self.ARTICLE_CARDS, timeout=timeout)
+        return False
 
     def dismiss_interstitials(self, attempts: int = 3) -> int:
         """
-        Close any ad interstitials or first-run prompts covering the feed.
+        Close anything covering the feed: OS permission dialogs first, then ad
+        interstitials and first-run prompts.
+
+        The OS dialogs come first because they are modal — while iOS's
+        notification prompt is up, nothing inside the app is reachable, so
+        hunting for a close button underneath it can only fail.
 
         Args:
             attempts: How many overlays to try closing
@@ -172,7 +184,7 @@ class HomeScreen(BaseScreen):
         Returns:
             Number of overlays dismissed
         """
-        dismissed = 0
+        dismissed = self.dismiss_system_alerts()
         for _ in range(attempts):
             buttons = self.find_all(self.DISMISS_BUTTONS)
             if not buttons:

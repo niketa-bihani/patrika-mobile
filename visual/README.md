@@ -61,7 +61,18 @@ if result:                      # None in baseline mode
 - **The news feed changes every load** — mask its region (or compare only the
   header/nav chrome), otherwise the diff always fails on real content.
 - Baselines are resolution-specific; capture the baseline and compare on the
-  **same device/emulator**, and on the same platform.
+  **same device/emulator**, and on the same platform. Cloud devices are the
+  easier way to guarantee that: `BROWSERSTACK_DEVICE` pins the screen, and the
+  role only swaps which uploaded app is installed, so baseline and diff land on
+  identical hardware.
+
+  ```powershell
+  $env:MOBILE_PROVIDER="browserstack"
+  $env:APP_TARGET="prototype"; $env:VISUAL_MODE="baseline"
+  .venv\Scripts\python.exe -m pytest -m visual
+  $env:APP_TARGET="build";     $env:VISUAL_MODE="compare"
+  .venv\Scripts\python.exe -m pytest -m visual
+  ```
 - A baseline captured from the *build* rather than the prototype compares the
   build against itself and will always pass. The run banner prints
   `target=build` / `target=prototype` — check it before trusting a green
