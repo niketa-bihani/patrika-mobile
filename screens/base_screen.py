@@ -59,13 +59,17 @@ def platform_locator(android: Locator, ios: Locator) -> Locator:
 
 
 # The attributes carrying an element's accessible label, in priority order.
-# Android exposes one (`content-desc`); XCUITest exposes `name` (the
-# accessibility identifier, falling back to the label) and `label` (what the
-# user hears), and which of the two is populated depends on how the React
-# Native view set its accessibility props — so both are tried.
+#
+# Android exposes one (`content-desc`). XCUITest exposes `name` — the
+# accessibility identifier, i.e. React Native's testID — and `label`, the text a
+# user would hear. `label` comes first because this app's testIDs come from a
+# shared component library: every instance of its view emits `patrika-view` and
+# every text `patrika-text` (confirmed on device, 11 Aug). Reading `name` first
+# would return the component's type for every element instead of the headline.
+# `name` stays as the fallback for views that set an identifier but no label.
 _LABEL_ATTRIBUTES = {
     "android": ("content-desc",),
-    "ios": ("name", "label"),
+    "ios": ("label", "name"),
 }
 
 

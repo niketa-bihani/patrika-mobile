@@ -19,15 +19,34 @@ Two consequences worth knowing before editing these locators:
   FEED names the ScrollView specifically; a bare `//*[@scrollable='true']`
   matches the pager first and silently scrolls the wrong axis.
 
-The iOS build (`builds/PatrikaNews.ipa`, `com.patrika.mobileapp`) is the same
-React Native codebase, so the shape of the screen matches: labels live in
-accessibility, not in text. The XCUITest locators below are written against the
-standard element types that shape produces, and the content methods read labels
-through `get_all_labels`, which resolves `content-desc` on Android and
-`name`/`label` on iOS. **They have not yet been confirmed against a running iOS
-session** — the header locators in particular guess at accessibility ids. Run
-`pytest tests/test_locator_discovery.py -s` against an iOS device and replace
-any that miss; the discovery helper prints the live hierarchy for exactly this.
+The iOS build (`builds/app-release-10Aug-Sprint-1.ipa`, `com.patrika.mobileapp`)
+is the same React Native codebase, but its locators come from a different and
+much better source: **testID**. One JSX prop reaches both platforms — iOS
+`accessibilityIdentifier` (XCUITest `name`) and Android `resource-id` — and this
+build sets one on every component.
+
+The ids below were recovered from the build itself: `main.jsbundle` is Hermes
+bytecode, and its string table yields `patrika-card`, `patrika-scroll-view`,
+`patrika-image`, `btn-shorts-mode` and `search-icon` with unambiguous
+boundaries. An earlier attempt guessed at UIKit element types
+(`XCUIElementTypeCell`, `TabBar`, `CollectionView`) — a live session found
+**zero** of each, as React Native never emits them: it renders into flat
+`XCUIElementTypeOther` and only the ids give it structure.
+
+Two consequences:
+
+* `patrika-card`, `patrika-view` and friends are *component-library* ids, shared
+  by every instance, so they identify a node's kind, not the node. They make
+  good collection locators and bad unique ones.
+* Because every element therefore carries a `name`, content is read from
+  `label` first (see `_LABEL_ATTRIBUTES`), or every headline would come back as
+  the string "patrika-text".
+
+Still unconfirmed on a live screen: the ids marked below are read from the
+bundle, not yet seen rendered — the feed sits behind onboarding
+(`screens/welcome_screen.py`), which no session had cleared when these were
+written. Section tabs and bottom-nav items have no testID in the bundle at all,
+so those stay label-driven, off the app's own Hindi strings.
 """
 
 from typing import List
@@ -52,6 +71,12 @@ _CARD = (
 # The bottom bar's container, reached through the one item guaranteed present.
 _BOTTOM_NAV = "//android.view.ViewGroup[@content-desc='होम']/parent::android.view.ViewGroup"
 
+# The app's own Hindi labels for the section pager and the bottom bar. They come
+# from the shared JS layer, so they are identical on both platforms — which is
+# what lets iOS locate these by label where the build sets no testID for them.
+_SECTION_TAB_LABELS = ("ताजा खबरें", "आपके लिए", "मेरा शहर")
+_BOTTOM_NAV_LABELS = ("होम", "वीडियो", "ई-पेपर", "प्रोफाइल")
+
 
 class HomeScreen(BaseScreen):
     """Home screen object containing locators and screen-specific methods."""
@@ -61,12 +86,17 @@ class HomeScreen(BaseScreen):
     # horizontal section pager (see the module docstring).
     FEED = platform_locator(
         android=(AppiumBy.XPATH, "//android.widget.ScrollView"),
-        ios=(AppiumBy.XPATH, "//XCUIElementTypeCollectionView | //XCUIElementTypeTable"),
+        # The shared scroll/list component wrapping the feed (from the bundle).
+        ios=(AppiumBy.XPATH,
+             '//*[@name="patrika-scroll-view" or @name="patrika-flat-list"]'),
     )
 
     ARTICLE_CARDS = platform_locator(
         android=(AppiumBy.XPATH, _CARD),
-        ios=(AppiumBy.XPATH, "//XCUIElementTypeCell"),
+        # Every story card is a `patrika-card`. No `not(ancestor::…)` clause is
+        # needed as on Android: the id names the card itself, so a nested chip
+        # cannot be mistaken for one.
+        ios=(AppiumBy.XPATH, '//*[@name="patrika-card"]'),
     )
 
     # ---- Section tabs: ताजा खबरें / आपके लिए / मेरा शहर ... ----
@@ -80,18 +110,30 @@ class HomeScreen(BaseScreen):
                  " and not(ancestor::android.widget.ScrollView)"
                  " and not(parent::android.view.ViewGroup"
                  "[android.view.ViewGroup[@content-desc='होम']])]"),
-        ios=(AppiumBy.XPATH, "//XCUIElementTypeSegmentedControl/XCUIElementTypeButton"),
+        # No testID for the tabs in the bundle, so they are matched by the label
+        # the shared JS layer renders — the same strings the Android side shows.
+        ios=(AppiumBy.XPATH,
+             " | ".join(f'//*[@label="{tab}"]' for tab in _SECTION_TAB_LABELS)),
     )
 
     # ---- Bottom nav: होम / वीडियो / (shorts) / ई-पेपर / प्रोफाइल ----
+    # There is no XCUIElementTypeTabBar to find — React Native builds the bar out
+    # of plain views — so the bar's presence is inferred from its first item.
     BOTTOM_NAV = platform_locator(
         android=(AppiumBy.XPATH, _BOTTOM_NAV),
-        ios=(AppiumBy.XPATH, "//XCUIElementTypeTabBar"),
+        ios=(AppiumBy.XPATH, f'//*[@label="{_BOTTOM_NAV_LABELS[0]}"]'),
     )
 
     BOTTOM_NAV_ITEMS = platform_locator(
         android=(AppiumBy.XPATH, f"{_BOTTOM_NAV}/android.view.ViewGroup"),
-        ios=(AppiumBy.XPATH, "//XCUIElementTypeTabBar/XCUIElementTypeButton"),
+        ios=(AppiumBy.XPATH,
+             " | ".join(f'//*[@label="{item}"]' for item in _BOTTOM_NAV_LABELS)),
+    )
+
+    # The unlabelled centre shorts button, which does carry a testID.
+    SHORTS_BUTTON = platform_locator(
+        android=(AppiumBy.XPATH, f"{_BOTTOM_NAV}/android.view.ViewGroup[3]"),
+        ios=(AppiumBy.ACCESSIBILITY_ID, "btn-shorts-mode"),
     )
 
     # ---- Header ----
@@ -116,7 +158,9 @@ class HomeScreen(BaseScreen):
         android=(AppiumBy.XPATH,
                  "(//android.widget.Button[@content-desc='Unread notifications']"
                  "/preceding-sibling::android.view.ViewGroup[@clickable='true'])[last()]"),
-        ios=(AppiumBy.ACCESSIBILITY_ID, "search"),
+        # From the bundle: the header search icon is the one header control with
+        # an id, so iOS needs none of Android's position-relative-to-the-bell trick.
+        ios=(AppiumBy.ACCESSIBILITY_ID, "search-icon"),
     )
 
     # Interstitial ads and one-time prompts that cover the feed on cold start.

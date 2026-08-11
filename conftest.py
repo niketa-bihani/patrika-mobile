@@ -46,6 +46,7 @@ from core.driver_factory import (  # noqa: E402
     list_ios_devices,
 )
 from screens.home_screen import HomeScreen  # noqa: E402
+from screens.welcome_screen import WelcomeScreen  # noqa: E402
 
 
 def pytest_configure(config):
@@ -278,13 +279,30 @@ def driver(appium_server):
         pass
 
 
+@pytest.fixture(scope="session")
+def onboarded(driver) -> bool:
+    """
+    Clear first-run onboarding once per session, before any test looks at a feed.
+
+    The iOS build opens on a welcome screen (language toggle plus a call to
+    action) with the feed behind it. Session-scoped because onboarding happens
+    once per install, and because the driver it depends on is too: repeating it
+    per test would cost a lookup on every test for a screen that is gone.
+
+    Returns:
+        True when onboarding was present and completed
+    """
+    return WelcomeScreen(driver).complete()
+
+
 @pytest.fixture
-def home_screen(driver) -> HomeScreen:
+def home_screen(driver, onboarded) -> HomeScreen:
     """
     Provide a HomeScreen object with the feed loaded and overlays dismissed.
 
     Args:
         driver: Session-scoped Appium WebDriver
+        onboarded: Guarantees first-run onboarding is behind us
 
     Returns:
         Ready-to-use HomeScreen
