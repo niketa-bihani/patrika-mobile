@@ -73,6 +73,64 @@ _LABEL_ATTRIBUTES = {
 }
 
 
+# The app renders some labels with non-breaking spaces rather than ordinary
+# ones. An XPath written with a normal space then matches nothing and reads
+# exactly like a missing element, so both forms are always tried.
+NBSP = " "
+
+
+def test_id_locator(value: str) -> Locator:
+    """
+    Locate by React Native's `testID`, which lands differently on each platform.
+
+    One JSX prop becomes `accessibilityIdentifier` on iOS — which Appium matches
+    as an accessibility id — and `resource-id` on Android, which it does not.
+    Android ids are also sometimes package-qualified (`com.app:id/welcome-cta`),
+    so the bare value is matched either way.
+
+    Args:
+        value: The testID as written in the app's source, e.g. 'welcome-cta'
+
+    Returns:
+        The locator for the configured platform
+    """
+    return platform_locator(
+        android=(AppiumBy.XPATH,
+                 f'//*[@resource-id="{value}"'
+                 f' or substring-after(@resource-id, "/")="{value}"]'),
+        ios=(AppiumBy.ACCESSIBILITY_ID, value),
+    )
+
+
+def label_locator(text: str) -> Locator:
+    """
+    Locate by the visible label, on either platform and either kind of space.
+
+    The fallback for the many screens this app leaves without a testID: the
+    only thing distinguishing one `patrika-pressable` from another is the Hindi
+    copy it renders.
+
+    Args:
+        text: The label as displayed
+
+    Returns:
+        The locator for the configured platform
+    """
+    normal = text.replace(NBSP, " ")
+    nbsp = text.replace(" ", NBSP)
+    if get_platform() == ANDROID:
+        # `contains` on the description, not equality: Android appends the
+        # control's state to it, so the OTP button reads
+        # '4 अंकों का OTP दर्ज करें, busy' while it is sending. An exact match
+        # silently finds nothing and looks like the control is absent.
+        return (AppiumBy.XPATH,
+                f'//*[@text="{normal}" or @text="{nbsp}"'
+                f' or contains(@content-desc, "{normal}")'
+                f' or contains(@content-desc, "{nbsp}")]')
+    return (AppiumBy.XPATH,
+            f'//*[contains(@label, "{normal}") or contains(@label, "{nbsp}")]')
+
+
 def label_attributes() -> Tuple[str, ...]:
     """
     Return the attribute names holding an element's accessible label.
@@ -218,6 +276,55 @@ class BaseScreen:
         WebDriverWait(self.driver, timeout or self.timeout).until(
             EC.element_to_be_clickable(locator)
         ).click()
+
+    def tap(self, locator: Locator, timeout: Optional[int] = None) -> bool:
+        """
+        Tap an element that is present, whether or not it reports as enabled.
+
+        `click` waits for Selenium's element_to_be_clickable, which requires the
+        element be *enabled*. That is too strict for this app: React Native sets
+        `accessibilityState={{busy: true}}` on a control while it works, which
+        Android surfaces as `enabled=false` even though the node stays
+        `clickable=true` and a real finger taps it happily. The OTP entry does
+        exactly this while the code is being sent — waiting for "clickable"
+        there times out against a control the OS considers perfectly tappable.
+
+        Falls back to tapping the element's centre by coordinate when the driver
+        refuses the direct click, which is as close to a real finger as Appium
+        gets.
+
+        Args:
+            locator: (strategy, value) tuple
+            timeout: Override for the default wait, in seconds
+
+        Returns:
+            True when the tap was delivered
+        """
+        element = self.wait_for_element(locator, timeout)
+        try:
+            element.click()
+            return True
+        except WebDriverException:
+            pass
+
+        try:
+            rect = element.rect
+        except WebDriverException:
+            return False
+
+        x = rect["x"] + rect["width"] // 2
+        y = rect["y"] + rect["height"] // 2
+        touch = PointerInput(interaction.POINTER_TOUCH, "touch")
+        actions = ActionBuilder(self.driver, mouse=touch)
+        actions.pointer_action.move_to_location(x, y)
+        actions.pointer_action.pointer_down()
+        actions.pointer_action.pause(0.1)
+        actions.pointer_action.pointer_up()
+        try:
+            actions.perform()
+            return True
+        except WebDriverException:
+            return False
 
     def fill_input(self, locator: Locator, text: str, clear: bool = True) -> None:
         """
@@ -524,6 +631,38 @@ class BaseScreen:
             return self.driver.current_package or ""
         except WebDriverException:
             return ""
+
+    def type_with_keyboard(self, text: str) -> bool:
+        """
+        Type into whatever currently holds focus, without addressing an element.
+
+        Needed for controls that are not text fields. The app's OTP entry draws
+        four boxes but exposes them as a single button, so there is nothing for
+        `send_keys` to target — the only text input on that screen is the phone
+        field, which is disabled by then, and typing into it fails silently.
+        Key events go to the focused component the way a real keypress would.
+
+        Android takes keycodes (KEYCODE_0 is 7, so a digit is 7 + its value);
+        iOS takes `mobile: keys`. Digits only on Android, which is all an OTP
+        needs.
+
+        Args:
+            text: The characters to type
+
+        Returns:
+            True when every character was sent
+        """
+        try:
+            if get_platform() == ANDROID:
+                for char in text:
+                    if not char.isdigit():
+                        return False
+                    self.driver.press_keycode(7 + int(char))
+                return True
+            self.driver.execute_script("mobile: keys", {"keys": list(text)})
+            return True
+        except WebDriverException:
+            return False
 
     def dismiss_system_alerts(self, max_alerts: int = 3) -> int:
         """

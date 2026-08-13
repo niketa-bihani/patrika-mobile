@@ -22,24 +22,28 @@ category step is handled defensively: taken if present, skipped if not.
 from appium.webdriver.common.appiumby import AppiumBy
 from appium.webdriver.webdriver import WebDriver
 
-from screens.base_screen import BaseScreen
+from screens.base_screen import BaseScreen, label_locator, test_id_locator
 
 
 class WelcomeScreen(BaseScreen):
     """First-run onboarding: pick a language, then continue into the app."""
 
-    # testID reaches both platforms from one JSX prop, so these need no
-    # per-platform variant — unusual in this codebase, and worth the note.
-    SCREEN = (AppiumBy.ACCESSIBILITY_ID, "welcome-screen")
-    LOGO = (AppiumBy.ACCESSIBILITY_ID, "welcome-logo")
-    CTA = (AppiumBy.ACCESSIBILITY_ID, "welcome-cta")
+    # One testID per control in the source, but it does not arrive the same way
+    # on both platforms — iOS gets an accessibility id, Android a resource-id —
+    # so `test_id_locator` does that translation rather than each screen.
+    SCREEN = test_id_locator("welcome-screen")
+    LOGO = test_id_locator("welcome-logo")
+    CTA = test_id_locator("welcome-cta")
 
-    LANGUAGE_TOGGLE = (AppiumBy.ACCESSIBILITY_ID, "patrika-language-toggle")
-    LANGUAGE_HINDI = (AppiumBy.ACCESSIBILITY_ID, "patrika-language-toggle-hi")
-    LANGUAGE_ENGLISH = (AppiumBy.ACCESSIBILITY_ID, "patrika-language-toggle-en")
+    LANGUAGE_TOGGLE = test_id_locator("patrika-language-toggle")
+    LANGUAGE_HINDI = test_id_locator("patrika-language-toggle-hi")
+    LANGUAGE_ENGLISH = test_id_locator("patrika-language-toggle-en")
 
     # A second onboarding step seen in the bundle but not yet on a live screen.
-    CATEGORIES = (AppiumBy.ACCESSIBILITY_ID, "onboarding-categories")
+    CATEGORIES = test_id_locator("onboarding-categories")
+
+    # The CTA by its copy, for a build that has not been instrumented yet.
+    CTA_BY_LABEL = label_locator("चलिए शुरू करें")
 
     def __init__(self, driver: WebDriver):
         """
@@ -83,6 +87,7 @@ class WelcomeScreen(BaseScreen):
 
     def complete(self, language: str = "hi", timeout: int = 20) -> bool:
         """
+        
         Walk onboarding through to the app, if it is showing at all.
 
         Safe to call unconditionally: a build that has already been through

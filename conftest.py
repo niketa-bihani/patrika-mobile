@@ -63,11 +63,34 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "discovery: locator discovery helper")
     config.addinivalue_line("markers", "visual: screenshot conformance vs prototype")
 
+    _make_output_utf8()
     if get_platform() == ANDROID:
         ensure_android_env()
     os.makedirs("reports", exist_ok=True)
     _tag_report_per_platform(config)
     _print_run_banner()
+
+
+def _make_output_utf8() -> None:
+    """
+    Let this process print the app's own text without dying.
+
+    The app under test is a Hindi news app, so its headlines, tabs and nav
+    labels are Devanagari — and a redirected stdout on Windows is cp1252, which
+    cannot encode any of it. Printing a headline then raises UnicodeEncodeError
+    from inside a test, failing it for a reason that has nothing to do with the
+    product. Keeping the framework's own chrome ASCII is not enough: the
+    content is the point.
+
+    `errors="replace"` rather than strict, because a mangled character in a
+    diagnostic is never worth losing the run over.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except (ValueError, OSError):  # already detached, or not a text stream
+                pass
 
 
 def _tag_report_per_platform(config) -> None:

@@ -864,6 +864,75 @@ class IOSSettings:
         )
 
 
+@dataclass(frozen=True)
+class SignInSettings:
+    """
+    The account first-run sign-in uses.
+
+    The app gates its feed behind a mobile-number + OTP verification, so every
+    feed-level test needs credentials before it can see a single story. These
+    live in .env rather than in the tests: the number is environment-specific,
+    and a real OTP cannot be received on a cloud device — this only works
+    against a build whose backend accepts a fixed test pair.
+    """
+
+    mobile: str
+    otp: str
+    country_code: str
+
+    @classmethod
+    def from_env(cls) -> "SignInSettings":
+        """Build the test account from the environment."""
+        return cls(
+            mobile=_get("TEST_MOBILE_NUMBER", "9999999999"),
+            otp=_get("TEST_OTP", "1234"),
+            country_code=_get("TEST_COUNTRY_CODE", "+91"),
+        )
+
+    @property
+    def is_configured(self) -> bool:
+        """Whether both a number and an OTP are set."""
+        return bool(self.mobile and self.otp)
+
+
+@dataclass(frozen=True)
+class ProfileSettings:
+    """
+    The profile the first-run form is filled with.
+
+    A first-run step between category selection and the feed asks for a name,
+    gender and date of birth, and will not let a session past until it has all
+    three. Like the sign-in credentials, these live in .env rather than in the
+    screen object: they identify a test account, not the product's behaviour.
+    """
+
+    name: str
+    gender: str          # 'male' | 'female' | 'other' — matches the app's id suffixes
+    date_of_birth: str   # d/m/yyyy
+
+    @classmethod
+    def from_env(cls) -> "ProfileSettings":
+        """Build the test profile from the environment."""
+        return cls(
+            name=_get("PROFILE_NAME", "PatrikaAutomationUser"),
+            gender=_get("PROFILE_GENDER", "female").lower(),
+            date_of_birth=_get("PROFILE_DOB", "1/1/1980"),
+        )
+
+    @property
+    def dob_parts(self) -> Dict[str, str]:
+        """
+        The date of birth split for a picker that asks per field.
+
+        Returns:
+            {'day', 'month', 'year'}; empty strings when unparseable
+        """
+        parts = self.date_of_birth.replace("-", "/").split("/")
+        if len(parts) != 3:
+            return {"day": "", "month": "", "year": ""}
+        return {"day": parts[0].strip(), "month": parts[1].strip(), "year": parts[2].strip()}
+
+
 def element_timeout() -> int:
     """
     Return the default explicit-wait timeout for mobile element lookups.
