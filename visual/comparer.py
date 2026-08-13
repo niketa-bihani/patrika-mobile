@@ -10,9 +10,14 @@ Two modes (VISUAL_MODE in .env):
 
 import shutil
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
+
+from PIL import Image
 
 from visual.compare import ComparisonResult, Region, compare_images
+
+# A rectangle to ignore, as fractions of the image: (left, top, right, bottom).
+Fraction = Tuple[float, float, float, float]
 
 
 class VisualComparer:
@@ -52,6 +57,7 @@ class VisualComparer:
         self,
         name: str,
         mask_regions: Optional[List[Region]] = None,
+        mask_fractions: Optional[List[Fraction]] = None,
         threshold: Optional[float] = None,
     ) -> Optional[ComparisonResult]:
         """
@@ -63,7 +69,13 @@ class VisualComparer:
 
         Args:
             name: Screen name, e.g. 'home', 'article', 'login'
-            mask_regions: Rectangles to ignore (dynamic content)
+            mask_regions: Rectangles to ignore, in image pixels
+            mask_fractions: Rectangles to ignore, as fractions of the image
+                (0-1). Prefer these: a Pixel 7 screenshot is 1080x2400 and an
+                iPhone 14's is 1170x2532, so a pixel rectangle that masks the
+                news feed on one is wrong on the other — and masking the feed is
+                the difference between a check that measures design drift and
+                one that measures today's headlines.
             threshold: Per-check override of the session threshold
 
         Returns:
@@ -75,6 +87,16 @@ class VisualComparer:
         self.output_dir.mkdir(parents=True, exist_ok=True)
         actual = self.output_dir / f"{name}.png"
         self.driver.get_screenshot_as_file(str(actual))
+
+        if mask_fractions:
+            with Image.open(actual) as shot:
+                width, height = shot.size
+            scaled = [
+                (int(left * width), int(top * height),
+                 int(right * width), int(bottom * height))
+                for left, top, right, bottom in mask_fractions
+            ]
+            mask_regions = list(mask_regions or []) + scaled
 
         baseline = self.baseline_dir / f"{name}.png"
         if self.is_baseline:
